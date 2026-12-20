@@ -6,11 +6,13 @@
 
 index.html を直接開くと練習。SCなし。Node.js 24で依存パッケージ不要。変更時は node build.mjs で template と engine.mjs から再生成。node test.mjs で試験。node demo.mjs でローカル模擬トピック。http://127.0.0.1:8793/?A を開き、別タブで末尾を B C D E に変更。A〜Dで sh を送信しEで観戦。模擬サーバーの身元は自己申告のため外部公開禁止。
 
-## Subsocial側の実装担当へ
+## Subsocial の通常URL登録
 
-1. 静的配信は index.html のみを独立した承認済みHTTPSオリジンに置く。公開ソースURLと配信URLを分ける。ゲームURLとトピックを固定登録し、その組だけ商品欄に自動マウント。第三者の任意コードをBBSで実行しない。既存の埋め込み審査と閲覧権限を維持。専用オリジンのiframeでスクリプトを許可。opaque originになるsandboxなら既存の隔離要件を維持したまま親からの初回ポート配送方法を調整し、任意URLへの配送は禁止。
+登録する文字列は https://github.com/subsocial-net/4ball のみ。GitHub Pages、外部ゲームURL、実行時のGitHub通信は不要。Subsocialに未登録の場合はリンクのみ。以下はホスト側で一度行う組み込み手順。
+
+1. 運営が審査した固定コミットから 4ball.json（既存の同梱ゲームと同形式の html フィールド）と subsocial.mjs をローカルに同梱する。トピックと所有者を確認して対象に限り matches(登録URL) で判定。登録URLや投稿本文を取得・実行しない。レビュー済みローカルJSONのみを渡す。既存の閲覧権限・起動操作・CSPを維持。既存コンポーネントで JSON の html を sandbox 付き srcDoc として使うだけでも練習可能。専用アダプター使用時は mount(表示先DOM, 登録URL, 同梱JSON) で練習、終了時は戻り値の関数を呼ぶ。demo.mjs の /?P で練習を確認できる。
 2. 信頼済みサーバーへレビュー済みの service.mjs、arena.mjs、engine.mjs を固定版で組み込む。ゲームトピックごとに service(永続SQLiteパス,credit) を単一プロセス内で1個だけ起動。DBは公開ディレクトリ外。複数Nextワーカーからは単一サービスに内部転送する。停止前は処理中のcreditを待ちclose。長期運営時はseenの保持期間をコメント再配信期限と合わせる。
 3. 新規コメント保存確定時のみ service戻り値の comment(会員ID文字列,コメントID文字列,本文) を呼ぶ。編集・引用・履歴の再読は対象外。s は15秒でCPU補充、sh は人間4人まで待機、sc は通常待機者と即開始、他のshを巻き込まない。c は待機取消。手番25秒後はCPUがその投球を代行。
-4. 親側でiframe load時に host.mjs の attach(frame,固定配信origin,request) を呼び、アンマウント時に戻り値を実行。request(data) は同一サイトの認証済みPOST経由で service戻り値の request(会員ID文字列または観戦者null,data) のJSONを返す。本人IDは必ずサーバーセッションから取得。トピック閲覧・参加資格、CSRF、サイズ、頻度を検査。匿名のshotは禁止。要求はkey、turn、shotだけ。投球は[x,y,vx,vy]。得点、本人ID、SC額をブラウザから受理しない。demo.mjs は配線例のみ。
+4. 対戦用は mount の第4引数に request を渡す。親は自分が生成した隔離フレームからの初回接続だけを受理。request(data) は同一サイトの認証済みPOST経由で service戻り値の request(会員ID文字列または観戦者null,data) のJSONを返す。本人IDは必ずサーバーセッションから取得。トピック閲覧・参加資格、CSRF、サイズ、頻度を検査。匿名のshotは禁止。要求はkey、turn、shotだけ。投球は[x,y,vx,vy]。得点、本人ID、SC額をブラウザから受理しない。demo.mjs は配線例のみ。
 5. credit({key,id,amount,rank,played}) は既存銀行で会員資格・停止・ゲーム在庫・不正利用を確認し、keyを一意制約にして在庫減と付与を同一取引で確定。成功または同一内容の既処理だけtrue。失敗時は保留、5秒間隔で再試行。played=false は全投自動のため実配布前に運営方針を決める。無料連戦による在庫枯渇に注意。未接続時に本番付与を表示しない。失効・停止時は保留記録を監査し再開前に照合する。
 6. 閉鎖環境で4アカウント+観客、切断復帰、同時投球、他トピック分離、銀行の応答喪失・二重配送・在庫不足を検証。実銀行と本番URLは未接続。

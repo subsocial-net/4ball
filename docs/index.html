@@ -256,9 +256,8 @@ online=false
 $('help').textContent='短押しで強く、長押しで弱く。方向はドラッグ、押すだけなら上へ。'
 practice()
 if(embedded){
- addEventListener('message',e=>{
-  if(e.source!==parent||e.data!=='sinkfour:link'||!e.ports[0])return
-  port?.close();port=e.ports[0]
+ function connect(channel){
+  port?.close();port=channel
   port.onmessage=ev=>{
    if(!online){
     if(!ev.data||ev.data.error||!Number.isFinite(ev.data.now))return
@@ -268,6 +267,14 @@ if(embedded){
    update(ev.data)
   }
   port.postMessage({})
+ }
+ if(location.href==='about:srcdoc'){
+  // Send an empty invitation only. The host binds the port to this exact frame.
+  const pair=new MessageChannel()
+  pair.port1.onmessage=e=>{if(e.data?.linked===true)connect(pair.port1)}
+  parent.postMessage('4ball:ready','*',[pair.port2])
+ }else addEventListener('message',e=>{
+  if(e.source===parent&&e.data==='sinkfour:link'&&e.ports[0])connect(e.ports[0])
  })
  setInterval(()=>{if(port&&!document.hidden&&!waiting)port.postMessage({key:state.key})},400)
 }

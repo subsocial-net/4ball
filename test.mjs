@@ -52,3 +52,12 @@ const hit=simulate(victim,[515,110,1100,0])
 assert.deepEqual(hit.g.score,[6,4,5,5])
 assert(hit.events.some(e=>e.kind==='out'))
 console.log('PASS physics')
+import {matches,repository} from './subsocial.mjs'
+import {readFileSync} from 'node:fs'
+assert(matches(repository))
+assert(matches(repository+'/'))
+for(const bad of [repository+'/tree/main',repository+'?x',repository+'#x',repository+'.evil','https://subsocial-net.github.io/4ball/','https://github.com.evil/subsocial-net/4ball','http://github.com/subsocial-net/4ball'])assert(!matches(bad))
+const offline=JSON.parse(readFileSync('4ball.json','utf8')).html
+assert(offline.includes("connect-src 'none'"))
+assert(!/https?:|\bfetch\(|\bWebSocket\(/i.test(offline))
+console.log('PASS offline')

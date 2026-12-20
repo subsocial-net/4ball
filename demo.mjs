@@ -6,8 +6,8 @@ const game=service(':memory:')
 createServer(async(req,res)=>{
  try{
   if(req.headers.host!=='127.0.0.1:8793')throw Error()
-  if(req.url==='/host.mjs'||req.url==='/index.html'){
-   res.setHeader('content-type',req.url.endsWith('mjs')?'text/javascript':'text/html;charset=utf-8')
+  if(req.url==='/subsocial.mjs'||req.url==='/4ball.json'){
+   res.setHeader('content-type',req.url.endsWith('mjs')?'text/javascript':'application/json;charset=utf-8')
    return res.end(readFileSync('.'+req.url))
   }
   if(req.url==='/api'){
@@ -21,15 +21,14 @@ createServer(async(req,res)=>{
   }
   res.setHeader('content-type','text/html;charset=utf-8')
   res.end(`<!doctype html><meta name="viewport" content="width=device-width"><body style="background:#091416;color:white;text-align:center">
-   <iframe style="border:none;width:100%;height:80vh"></iframe>
+   <main></main>
    <form>模擬トピック <b></b> <input placeholder="s / sh / sc / c"><button>送信</button></form>
    <script type=module>
-   import {attach} from './host.mjs'
-   const id=location.search.slice(1)||'A',frame=document.querySelector('iframe')
+   import {mount,repository} from './subsocial.mjs'
+   const id=location.search.slice(1)||'A',frame=document.querySelector('main')
    document.querySelector('b').textContent=id
    async function api(data,cmd){return (await fetch('/api',{method:'POST',body:JSON.stringify({id,data,cmd})})).json()}
-   frame.onload=()=>attach(frame,location.origin,api)
-   frame.src='/index.html'
+   mount(frame,repository,await (await fetch('/4ball.json')).json(),id==='P'?null:api)
    document.querySelector('form').onsubmit=e=>{e.preventDefault();api({},document.querySelector('input').value)}
    </script>`)
  }catch{res.writeHead(400);res.end('{}')}
