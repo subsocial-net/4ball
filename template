@@ -1,28 +1,43 @@
 <!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SINK FOUR</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#091416;color:#eff6ee;font:14px system-ui;text-align:center}main{max-width:740px;margin:auto;padding:12px}header,footer,#line{display:flex;align-items:center;justify-content:space-between;gap:6px}h1{font:italic 950 clamp(21px,5vw,32px) Arial;letter-spacing:-1px;margin:0}em,b{color:#e9c388}small,footer,summary{color:#a5b9b6;font-size:12px}#cards{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:12px 0}section{background:#13282b;border-radius:10px;padding:6px 1px;border:1px solid transparent;font-size:12px}strong{display:block;font:700 24px Arial}i{font:10px Arial;letter-spacing:2px}canvas{display:block;width:100%;touch-action:none;cursor:crosshair}#line{min-height:38px;font-weight:bold}button{border:1px solid #435953;background:#142b29;color:#fff;padding:6px 10px;border-radius:16px;cursor:pointer}#log{min-height:25px;color:#edcc96;font-size:13px}footer{padding:10px 0;border-top:1px solid #26403c}details{margin:8px 0;line-height:1.7}summary{cursor:pointer}#result{line-height:2;background:#142727;border-radius:12px}#mode{font-size:12px;color:#9de4d3}
+*{box-sizing:border-box}body{margin:0;background:#091416;color:#eff6ee;font:14px system-ui;text-align:center}main{max-width:740px;margin:auto;padding:12px}header,footer,#line{display:flex;align-items:center;justify-content:space-between;gap:6px}h1{font:italic 950 clamp(21px,5vw,32px) Arial;letter-spacing:-1px;margin:0}em,b{color:#e9c388}small,footer,summary{color:#a5b9b6;font-size:12px}#cards{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:12px 0}section{background:#13282b;border-radius:10px;padding:6px 1px;border:1px solid transparent;font-size:12px}strong{display:block;font:700 24px Arial}i{font:10px Arial;letter-spacing:2px}canvas{display:block;width:100%;touch-action:none;-webkit-touch-callout:none;user-select:none;cursor:crosshair}#line{min-height:38px;font-weight:bold}button{border:1px solid #435953;background:#142b29;color:#fff;padding:6px 10px;border-radius:16px;cursor:pointer}#log{min-height:25px;color:#edcc96;font-size:13px}footer{padding:10px 0;border-top:1px solid #26403c}details{margin:8px 0;line-height:1.7}summary{cursor:pointer}#result{line-height:2;background:#142727;border-radius:12px}#mode{font-size:12px;color:#9de4d3}
 </style>
-<main><header><h1>SINK <em>FOUR</em></h1><span id="mode"></span><button id="audioBtn">音 OFF</button></header>
+<main><header><h1>SINK <em>FOUR</em></h1><span id="mode"></span><button id="audioBtn">音 ON</button></header>
 <div id="cards"></div><div id="line"><span id="msg"></span><b id="round"></b></div>
 <canvas width="1360" height="960" id="board"></canvas>
 <div id="log"></div><div id="result"></div>
 <footer><span>参加無料</span><span>1位 10　2位 5　3位 2　4位 0 SC</span></footer>
 <div id="help"></div>
-<details><summary>遊び方・得点</summary>空いた場所をタップで落球。投げたい方向へドラッグして離すと、長さに応じて強く転がります。各自5球、持ち点5。相手球を落とすと相手から1点、自分の球なら他の3人に各1点。残球の加点なし。同点は相手を落とした数、自滅の少なさ、事前抽選の順。</details></main>
+<details><summary>遊び方・得点</summary>空いた位置を押し、投げたい方向へ指かマウスを滑らせて離します。方向を変えなければ真上へ。短押しで強く、1.2秒以上で最弱。強く壁に当たると場外になり、穴と同じ失点です。各自5球、持ち点5。相手球を落とすと相手から1点、自分の球なら他の3人に各1点。残球の加点なし。同点は相手を落とした数、自滅の少なさ、事前抽選の順。</details></main>
 <script>
 /*ENGINE*/
 const $=id=>document.getElementById(id),board=$('board'),ctx=board.getContext('2d'),colors=['#ff606b','#5aaaff','#55e7a2','#ffce49'],names=['赤','青','緑','黄']
 ctx.scale(2,2);ctx.translate(20,20)
-let online=parent!==window,port,state={},aim,anim,shown,local,ac,sound=false,offset=0,waiting=false,seen='',timer
-$('audioBtn').onclick=()=>{ac??=new AudioContext();ac.resume();sound=!sound;$('audioBtn').textContent=sound?'音 ON':'音 OFF';tone(640)}
-function tone(f){if(!sound)return;let o=ac.createOscillator(),v=ac.createGain();o.frequency.value=f;v.gain.value=.08;v.gain.exponentialRampToValueAtTime(.001,ac.currentTime+.18);o.connect(v).connect(ac.destination);o.start();o.stop(ac.currentTime+.2)}
+let online=parent!==window,port,state={},aim,anim,shown,local,ac,sound=true,offset=0,waiting=false,seen='',timer
+function unlock(){
+ try{ac??=new (window.AudioContext||window.webkitAudioContext)();if(ac.state==='suspended')ac.resume()}catch{}
+}
+$('audioBtn').onclick=()=>{unlock();sound=!sound;$('audioBtn').textContent=sound?'音 ON':'音 OFF';tone(640)}
+function tone(f,end=f*.7,d=.12,gain=.085){
+ if(!sound||!ac||ac.state!=='running')return
+ const o=ac.createOscillator(),v=ac.createGain(),t=ac.currentTime
+ o.frequency.setValueAtTime(f,t);o.frequency.exponentialRampToValueAtTime(end,t+d)
+ v.gain.setValueAtTime(gain,t);v.gain.exponentialRampToValueAtTime(.0001,t+d)
+ o.connect(v).connect(ac.destination);o.start(t);o.stop(t+d)
+}
+function fx(kind){
+ if(kind==='click'){tone(1580,980,.055);tone(780,540,.07)}
+ if(kind==='rail')tone(340,92,.105,.14)
+ if(kind==='out')tone(870,65,.42,.12)
+ if(kind==='hole'){tone(230,48,.35,.17);tone(480,95,.2)}
+}
 function circle(x,y,r,color){ctx.fillStyle=color;ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fill()}
 function rect(x,y,w,h,r,c){ctx.fillStyle=c;ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fill()}
 function ball(x,y,c,r=15){
  circle(x+2,y+4,r,'#00171188')
  let grad=ctx.createRadialGradient(x-r*.35,y-r*.5,0,x,y,r)
  ;['white',colors[c],colors[c],'#101821'].forEach((v,i)=>grad.addColorStop([0,.26,.53,1][i],v))
- circle(x,y,r,grad);circle(x,y,7,'#fffdeeed');ctx.fillStyle='#122021';ctx.font='bold 10px Arial';ctx.textAlign='center';ctx.fillText(c+1,x,y+3.5)
+ circle(x,y,r,grad)
 }
 let felt=ctx.createRadialGradient(310,190,10,320,220,390)
 felt.addColorStop(0,'#209078');felt.addColorStop(1,'#064139')
@@ -61,20 +76,33 @@ function update(s){
  const l=s.last
  if(l&&seen!==s.key+s.g.turn){
   seen=s.key+s.g.turn;aim=null;cancelAnimationFrame(anim)
-  const {frames}=simulate(l.before,l.shot)
+  const {frames,events}=simulate(l.before,l.shot)
+  const exits=events.filter(e=>['out','hole'].includes(e.kind))
+  let eventIndex=0
+  tone(430,115,.14)
   display(l.before)
   const play=()=>{
    let i=Math.floor((Date.now()+offset-l.t)*.03)
    if(i<frames.length){
     const f=frames[Math.max(i,0)]
     draw(f)
-    if(i>=0&&i<8&&f.length){const [x,y,c]=f.at(-1);ball(x,y,c,15+(8-i)*.9)}
+    while(events[eventIndex]?.i<=i){
+     const ev=events[eventIndex++];if(i-ev.i<3)fx(ev.kind)
+    }
+    for(const e of exits){
+     const age=i-e.i
+     if(age<0||age>8)continue
+     const out=e.kind==='out',q=age/9
+     const x=out?e.x+(e.x<15?-48:e.x>625?48:0)*q:e.x+(320-e.x)*q
+     const y=out?e.y+(e.y<15?-48:e.y>425?48:0)*q:e.y+(220-e.y)*q
+     ball(x,y,e.c,15*(1-q))
+    }
     anim=requestAnimationFrame(play);return
    }
    anim=null;display(s.g)
    const p=l.before.turn%4
-   $('log').textContent=names[p]+(l.auto?' 自動':'')+'投球　'+(l.lost.length?l.lost.map(c=>c===p?'自滅 −3':names[c]+'から +1').join(' / '):'落下なし')
-   if(l.lost.length)tone(l.lost.includes(p)?110:800)
+   $('log').textContent=names[p]+(l.auto?' 自動':'')+'投球　'+(l.lost.length?l.lost.map((c,j)=>(exits[j]?.kind==='out'?'場外 ':'穴 ')+(c===p?'自滅 −3':names[c]+'から +1')).join(' / '):'落下なし')
+   
   };play()
  }else if(!anim)display(s.g)
  if(s.order){
@@ -86,24 +114,42 @@ function can(){return state.g&&state.g.turn<20&&state.g.turn%4===state.seat&&!an
 setInterval(()=>{
  if(!state.g)return
  const p=state.g.turn%4
- $('msg').textContent=state.order?'最終順位':anim||state.g.turn===20?'投球中…':can()?'あなたの番　タップ／ドラッグ'+(online?' '+Math.max(0,Math.ceil((state.ready+25000-Date.now()-offset)/1000))+'秒':''):names[p]+' の番'
+ $('msg').textContent=state.order?'最終順位':anim||state.g.turn===20?'投球中…':can()?'あなたの番　短押しで強く'+(online?' '+Math.max(0,Math.ceil((state.ready+25000-Date.now()-offset)/1000))+'秒':''):names[p]+' の番'
 },120)
 function pos(e){const b=board.getBoundingClientRect();return [(e.clientX-b.left)*680/b.width-20,(e.clientY-b.top)*480/b.height-20]}
+let start,angle,owner
+board.oncontextmenu=e=>e.preventDefault()
+function steer(e){
+ const [x,y]=pos(e),u=x-aim[0],v=y-aim[1]
+ if(Math.hypot(u,v)>9)angle=Math.atan2(v,u)
+}
+function strength(elapsed){
+ const speed=power(elapsed)
+ aim[2]=speed*Math.cos(angle);aim[3]=speed*Math.sin(angle)
+ return speed
+}
+function gauge(){
+ if(!aim)return
+ const v=strength(performance.now()-start)
+ $('log').textContent='強さ '+Math.round(v/11)+'%　'+(v>900?'場外注意':v<200?'弱':'')
+ redraw()
+ requestAnimationFrame(gauge)
+}
 board.onpointerdown=e=>{
- if(!can()||aim||!e.isPrimary)return
+ if(!can()||aim||!e.isPrimary||e.button!==0)return
+ unlock()
  const [x,y]=pos(e)
  if(x<15||x>625||y<15||y>425||shown.balls.some(b=>Math.hypot(x-b.x,y-b.y)<30)){$('log').textContent='球と重ならない台の内側を選んでください';return}
- board.setPointerCapture(e.pointerId);aim=[x,y,0,0];redraw()
+ owner=e.pointerId;board.setPointerCapture(owner);angle=-Math.PI/2;start=e.timeStamp;aim=[x,y,0,0];gauge()
 }
-board.onpointermove=e=>{
- if(!aim||!e.isPrimary)return
- const [x,y]=pos(e),u=x-aim[0],v=y-aim[1],d=Math.hypot(u,v),k=d<6?0:Math.min(5,1100/d)
- aim.splice(2,2,u*k,v*k);redraw()
+board.onpointermove=e=>{if(aim&&owner===e.pointerId)steer(e)}
+board.onlostpointercapture=board.onpointercancel=e=>{
+ if(aim&&owner===e.pointerId){aim=null;redraw();$('log').textContent='投球キャンセル'}
 }
-board.onpointercancel=()=>{aim=null;redraw()}
 board.onpointerup=e=>{
- if(!aim||!can()||!e.isPrimary)return
- const shot=aim;aim=null;tone(360)
+ if(!aim||!can()||owner!==e.pointerId)return
+ unlock();steer(e);strength(e.timeStamp-start)
+ const shot=aim;aim=null;$('log').textContent=''
  if(online){waiting=true;setTimeout(()=>{waiting=false},3000);port.postMessage({key:state.key,turn:state.g.turn,shot})}
  else move(shot)
 }
@@ -119,15 +165,24 @@ function move(shot){
 function practice(){
  clearTimeout(timer);local={g:{...fresh(),lot:[0,1,2,3].map(()=>Math.random())},human:[true,false,false,false],key:Math.random(),seat:0,ready:0,now:Date.now()};update(local)
 }
-if(online){
- $('help').textContent='コメントで s 参加 ・ sc 即戦 ・ sh 人間限定 ・ c 待機取消'
- $('mode').textContent='接続待ち';redraw()
+const embedded=online
+online=false
+$('help').textContent='短押しで強く、長押しで弱く。方向はドラッグ、押すだけなら上へ。'
+practice()
+if(embedded){
  addEventListener('message',e=>{
   if(e.source!==parent||e.data!=='sinkfour:link'||!e.ports[0])return
-  port?.close();port=e.ports[0];port.onmessage=e=>update(e.data);port.postMessage({})
+  port?.close();port=e.ports[0]
+  port.onmessage=ev=>{
+   if(!online){
+    if(!ev.data||ev.data.error||!Number.isFinite(ev.data.now))return
+    clearTimeout(timer);cancelAnimationFrame(anim);anim=null;aim=null;online=true
+    $('help').textContent='コメントで s 参加 ・ sc 即戦 ・ sh 人間限定 ・ c 待機取消'
+   }
+   update(ev.data)
+  }
+  port.postMessage({})
  })
  setInterval(()=>{if(port&&!document.hidden&&!waiting)port.postMessage({key:state.key})},400)
-}else{
- $('help').textContent='空いた位置から投げる方向へスワイプ。中央の穴を狙おう。';practice()
 }
 </script></html>

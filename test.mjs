@@ -38,3 +38,17 @@ for(let i=0;i<30;i++){
  }
 }
 console.log('PASS')
+import {power} from './engine.mjs'
+assert(power(50)>power(450)&&power(450)>power(1100))
+assert.equal(power(1500),90)
+for(const [x,y,u,v] of [[20,120,-1080,0],[620,120,1080,0],[140,20,0,-1080],[140,420,0,1080]]){
+ const r=simulate(fresh(),[x,y,u,v])
+ assert.deepEqual(r.g.score,[2,6,6,6])
+ assert.equal(r.events[0].kind,'out')
+}
+let victim=fresh()
+victim.balls.push({x:550,y:110,u:0,v:0,c:1})
+const hit=simulate(victim,[515,110,1100,0])
+assert.deepEqual(hit.g.score,[6,4,5,5])
+assert(hit.events.some(e=>e.kind==='out'))
+console.log('PASS physics')
