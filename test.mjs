@@ -1,0 +1,40 @@
+import assert from 'node:assert/strict'
+import {fresh,sink,simulate,cpu,ranking} from './engine.mjs'
+import {Arena} from './arena.mjs'
+import {service} from './service.mjs'
+import {mkdtempSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+let g=fresh()
+sink(g,0);sink(g,0);sink(g,2);assert.deepEqual(g.score,[0,7,6,7])
+assert.deepEqual(simulate(fresh(),[320,220,0,0]).g.score,[2,6,6,6])
+for(const shot of [[20,60,-300,0],[620,60,300,0],[60,20,0,-300],[60,420,0,300]]){
+ const b=simulate(fresh(),shot).g.balls[0];assert(b.x>30&&b.x<610&&b.y>30&&b.y<410)
+}
+let a=new Arena()
+a.enter('a','sh',1);a.enter('b','sc',2);assert.equal(a.q.length,1)
+a.enter('a','c');assert.equal(a.q.length,0)
+a.enter('a','sh');a.enter('a','sc');assert(a.active('a'))
+a.enter('x','s',100);a.tick(15099);assert(!a.active('x'));a.tick(15100);assert(a.active('x'))
+const file=mkdtempSync(tmpdir()+'/sink-')+'/test.db'
+let svc=service(file)
+for(const id of 'abcd')svc.comment(id,id,'sh')
+const watch=svc.request(null)
+assert.equal(watch.seat,-1);assert(!watch.ids)
+const players=[...'abcd'].sort((x,y)=>svc.request(x).seat-svc.request(y).seat)
+assert.throws(()=>svc.request(players[1],{key:watch.key,turn:0,shot:[50,50,0,0]}))
+svc.request(players[0],{key:watch.key,turn:0,shot:[50,50,0,0]})
+assert.throws(()=>svc.request(players[0],{key:watch.key,turn:0,shot:[50,50,0,0]}))
+for(let i=1;i<=20;i++)svc.tick(Date.now()+i*30000)
+svc.close()
+let tx=[]
+svc=service(file,async e=>{tx.push(e);return true})
+await svc.flush();await svc.flush()
+assert.deepEqual(tx.map(e=>e.amount),[10,5,2])
+svc.close()
+for(let i=0;i<30;i++){
+ let g=fresh()
+ while(g.turn<20){
+  g=simulate(g,cpu(g),false).g;assert.equal(g.score.reduce((a,b)=>a+b),20)
+ }
+}
+console.log('PASS')
