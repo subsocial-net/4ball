@@ -262,7 +262,7 @@ if(embedded){
    if(!online){
     if(!ev.data||ev.data.error||!Number.isFinite(ev.data.now))return
     clearTimeout(timer);cancelAnimationFrame(anim);anim=null;aim=null;online=true
-    $('help').textContent='コメントで s 参加 ・ sc 即戦 ・ sh 人間限定 ・ c 待機取消'
+    $('help').textContent='コメントで s CPU入り即戦 ・ sh 人間4人待ち ・ c 待機取消'
    }
    update(ev.data)
   }

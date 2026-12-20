@@ -22,7 +22,7 @@ createServer(async(req,res)=>{
   res.setHeader('content-type','text/html;charset=utf-8')
   res.end(`<!doctype html><meta name="viewport" content="width=device-width"><body style="background:#091416;color:white;text-align:center">
    <main></main>
-   <form>模擬トピック <b></b> <input placeholder="s / sh / sc / c"><button>送信</button></form>
+   <form>模擬トピック <b></b> <input placeholder="s / sh / c"><button>送信</button></form>
    <script type=module>
    import {mount,repository} from './subsocial.mjs'
    const id=location.search.slice(1)||'A',frame=document.querySelector('main')

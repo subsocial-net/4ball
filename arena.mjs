@@ -8,12 +8,12 @@ export class Arena{
  q=[];rooms=[];pending=[]
  active(id){return this.rooms.find(r=>!r.done&&r.ids.includes(id))}
  enter(id,cmd,t=Date.now()){
-  if(!id||this.active(id)||!['s','sc','sh','c'].includes(cmd))return
+  if(!id||this.active(id)||!['s','sh','c'].includes(cmd))return
   this.q=this.q.filter(e=>e.id!==id)
   if(cmd==='c')return
+  if(cmd==='s')return this.start([{id,cmd,t}],t)
   this.q.push({id,cmd,t})
   if(this.q.length>=4)this.start(this.q.slice(0,4),t)
-  else if(cmd==='sc')this.start(this.q.filter(e=>e.cmd!=='sh'),t)
  }
  start(group,t){
   this.q=this.q.filter(e=>!group.includes(e))
@@ -34,7 +34,6 @@ export class Arena{
   this.play(r,shot,t,false)
  }
  tick(t=Date.now()){
-  if(this.q.some(e=>e.cmd==='s'&&e.t+15000<=t))this.start(this.q.filter(e=>e.cmd==='s'),t)
   for(const r of this.rooms){
    if(r.done||t<r.ready)continue
    if(r.g.turn===20){
