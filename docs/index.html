@@ -4,11 +4,11 @@
 </style>
 <main><header><h1>SINK <em>FOUR</em></h1><span id="mode"></span><button id="audioBtn">音 ON</button></header>
 <div id="cards"></div><div id="line"><span id="msg"></span><b id="round"></b></div>
-<canvas width="1360" height="960" id="board"></canvas>
+<canvas width="1360" height="1140" id="board"></canvas>
 <div id="log"></div><div id="result"></div>
 <footer><span>参加無料</span><span>1位 10　2位 5　3位 2　4位 0 SC</span></footer>
 <div id="help"></div>
-<details><summary>遊び方・得点</summary>空いた位置を押し、投げたい方向へ指かマウスを滑らせて離します。方向を変えなければ真上へ。短押しで強く、1.2秒以上で最弱。強く壁に当たると場外になり、穴と同じ失点です。各自5球、持ち点5。相手球を落とすと相手から1点、自分の球なら他の3人に各1点。残球の加点なし。同点は相手を落とした数、自滅の少なさ、事前抽選の順。</details></main>
+<details><summary>遊び方・得点</summary>台に直接または他の球を介して触れている球には、身体のどの部分でも触れられません。手前の帯から台の奥へ引き、離して投げます。長く引くほど強く高く飛びます。帯に戻すと取消。点線は最初の接触までの目安です。壁を越えたり強く当たりすぎたりすると場外になり、穴と同じ失点です。各自5球、持ち点5。相手球を落とすと相手から1点、自分の球なら他の3人に各1点。残球の加点なし。同点は相手を落とした数、自滅の少なさ、事前抽選の順。</details></main>
 <script>
 const fresh=()=>({balls:[],score:[5,5,5,5],hits:[0,0,0,0],fault:[0,0,0,0],turn:0})
 function sink(g,c){
@@ -21,34 +21,56 @@ function sink(g,c){
 function ranking(g){
  return [0,1,2,3].sort((a,b)=>g.score[b]-g.score[a]||g.hits[b]-g.hits[a]||g.fault[a]-g.fault[b]||g.lot[a]-g.lot[b])
 }
-function power(ms){
- return 90+1010*Math.pow(1-Math.min(1,Math.max(0,ms)/1200),1.6)
+// Coordinates are in table units. z is the gap between ball and cloth.
+const launchY=420, releaseHeight=54, gravity=1800
+function power(distance){
+ return 90+1010*Math.pow(Math.min(1,Math.max(0,distance-14)/(240-14)),1.25)
+}
+function flight(speed){
+ const fraction=(speed-90)/1010
+ const elevation=5+12*fraction
+ const w=speed*Math.tan(elevation*Math.PI/180)
+ const time=(w+Math.sqrt(w*w+2*gravity*releaseHeight))/gravity
+ return {w,time,elevation}
+}
+function throwFrom(x,dx,dy){
+ if(dy>-14)return null
+ const angle=Math.max(-1.2,Math.min(1.2,Math.atan2(dx,-dy)))
+ const speed=power(Math.hypot(dx,dy))
+ return [x,launchY,speed*Math.sin(angle),-speed*Math.cos(angle)]
 }
 function simulate(old,shot,record=true){
  const g=structuredClone(old),p=g.turn%4,B=g.balls,frames=[],lost=[],events=[]
- function emit(kind,t,b){if(record)events.push({kind,i:1+Math.floor(t/6),x:b.x,y:b.y,c:b.c})}
+ function emit(kind,t,b,intensity=1){if(record)events.push({kind,i:1+Math.floor(t/6),x:b.x,y:b.y,c:b.c,intensity})}
  if(g.turn>=20||!Array.isArray(shot)||shot.length!==4||!shot.every(Number.isFinite))throw Error('invalid')
- let [x,y,u,v]=shot
- if(x<15||x>625||y<15||y>425||Math.hypot(u,v)>1101||B.some(b=>Math.hypot(b.x-x,b.y-y)<29.99))throw Error('occupied')
- B.push({x,y,u,v,c:p})
- function frame(){if(record)frames.push(B.map(b=>[Math.round(b.x*10)/10,Math.round(b.y*10)/10,b.c]))}
+ const [x,y,u,v]=shot,speed=Math.hypot(u,v)
+ if(x<15||x>625||y!==launchY||speed<90-1e-6||speed>1101-1+1e-6||Math.abs(Math.atan2(u,-v))>1.200001)throw Error('invalid release')
+ for(const b of B){b.z=0;b.w=0}
+ B.push({x,y,u,v,c:p,z:releaseHeight,w:flight(speed).w})
+ function frame(){if(record)frames.push(B.map(b=>[b.x,b.y,b.c,b.z]))}
  frame()
- for(let t=0;t<1200;t++){
+ for(let t=0;t<1800;t++){
   for(const b of B){
    b.x+=b.u/180;b.y+=b.v/180
-   const speed=Math.hypot(b.u,b.v),f=speed?Math.max(0,1-(.85+.00095*speed)/speed):0
-   b.u*=f;b.v*=f
+   if(b.z>0||b.w){
+    b.z+=b.w/180-gravity/(2*180*180);b.w-=gravity/180
+   }else{
+    const speed=Math.hypot(b.u,b.v),f=speed?Math.max(0,1-(.85+.00095*speed)/speed):0
+    b.u*=f;b.v*=f
+   }
   }
   for(let i=0;i<B.length;i++){
    const a=B[i]
    for(let j=0;j<i;j++){
-    const b=B[j],dx=a.x-b.x,dy=a.y-b.y
-    if(dx*dx+dy*dy>=900)continue
-    const d=Math.hypot(dx,dy),nx=d?dx/d:1,ny=d?dy/d:0
-    const push=(30-d)/2,k=Math.min(0,((a.u-b.u)*nx+(a.v-b.v)*ny)*.99)
+    const b=B[j],dx=a.x-b.x,dy=a.y-b.y,dz=a.z-b.z
+    if(dx*dx+dy*dy+dz*dz>=900)continue
+    const d=Math.hypot(dx,dy,dz),nx=d?dx/d:1,ny=d?dy/d:0,nz=d?dz/d:0
+    const push=(30-d)/2,k=Math.min(0,((a.u-b.u)*nx+(a.v-b.v)*ny+(a.w-b.w)*nz)*.99)
     if(k < -45)emit("click",t,a)
     a.x+=nx*push;a.y+=ny*push;b.x-=nx*push;b.y-=ny*push
+    a.z+=nz*push;b.z-=nz*push
     a.u-=k*nx;a.v-=k*ny;b.u+=k*nx;b.v+=k*ny
+    a.w-=k*nz;b.w+=k*nz
    }
   }
   for(let i=B.length-1;i>=0;i--){
@@ -57,48 +79,56 @@ function simulate(old,shot,record=true){
    for(const [z,w,m] of [['x','u',625],['y','v',425]]){
     if(b[z]<15||b[z]>m){
      const impact=(b[z]<15?-1:1)*b[w]
-     if(impact>900){out=true;break}
+     if(impact>900||b.z>32){out=true;break}
      if(impact>45)emit('rail',t,b)
      b[w]=(b[z]<15?1:-1)*Math.abs(b[w])*.95
      b[z]=Math.min(m,Math.max(15,b[z]))
     }
    }
-   if(out||(b.x-320)**2+(b.y-220)**2<36**2){
+   if(out||b.z<=0&&(b.x-320)**2+(b.y-220)**2<36**2){
     emit(out?"out":"hole",t,b)
     lost.push(b.c);sink(g,b.c);B.splice(i,1)
+   }else if(b.z<=0){
+    b.z=0
+    const impact=-b.w
+    if(impact>65)emit('bounce',t,b,Math.min(1,impact/560))
+    if(impact>90){
+     b.w=impact*.51
+     b.u*=.94;b.v*=.94
+    }else b.w=Math.max(0,b.w)
+
    }
   }
   if(t%6===5)frame()
-  if(!B.some(b=>b.u||b.v)&&t>=6)break
+  if(!B.some(b=>b.u||b.v||b.z||b.w)&&t>=6)break
  }
- for(const b of B)b.u=b.v=0
+ for(const b of B){b.u=b.v=0;delete b.w;delete b.z}
+ if(record&&lost.length)for(let i=0;i<9;i++)frame()
  frame();g.turn++
  return {g,frames,lost,events}
 }
 function cpu(g){
  const r=Math.random,p=g.turn%4,others=g.balls.filter(b=>b.c!==p)
  let best=-Infinity,choice
- for(let i=0;i<12;i++){
+ for(let i=0;i<14;i++){
   const b=others[Math.floor(r()*others.length)]
-  let x=22+r()*596,y=22+r()*396,a=r()*6.28,s=300+r()*700
-  if(b&&i<6){
-   a=Math.atan2(220-b.y,320-b.x)+(r()-.5)*.36
-   x=b.x-36*Math.cos(a);y=b.y-36*Math.sin(a)
-   s=Math.sqrt(620*Math.hypot(220-b.y,320-b.x))+90+r()*120
+  const x=30+r()*580
+  let angle=(r()-.5)*1.7,speed=90+r()*1010
+  if(b&&i<10){
+   angle=Math.atan2(b.x-x,launchY-b.y)+(r()-.5)*.11
+   angle=Math.max(-1.2,Math.min(1.2,angle))
+   speed=Math.min(1101-1,Math.max(90,Math.hypot(b.x-x,launchY-b.y)*1.65+80+r()*160))
   }
-  const shot=[x,y,s*Math.cos(a),s*Math.sin(a)]
-  try{
-   const res=simulate(g,shot,false),score=res.g.score[p]+r()*.6
-   if(score>best){best=score;choice=shot}
-  }catch{}
+  const shot=[x,launchY,speed*Math.sin(angle),-speed*Math.cos(angle)]
+  const res=simulate(g,shot,false),score=res.g.score[p]+r()*.6
+  if(score>best){best=score;choice=shot}
  }
- if(choice)return choice
- for(let x=16;x<625;x+=32)for(let y=16;y<425;y+=32)
- if(g.balls.every(b=>Math.hypot(x-b.x,y-b.y)>=30))return [x,y,100,0]
+ return choice
 }
 
 const $=id=>document.getElementById(id),board=$('board'),ctx=board.getContext('2d'),colors=['#ff606b','#5aaaff','#55e7a2','#ffce49'],names=['赤','青','緑','黄']
 ctx.scale(2,2);ctx.translate(20,20)
+let wasReady=false
 let online=parent!==window,port,state={},aim,anim,shown,local,ac,sound=true,offset=0,waiting=false,seen='',timer
 function unlock(){
  try{ac??=new (window.AudioContext||window.webkitAudioContext)();if(ac.state==='suspended')ac.resume()}catch{}
@@ -111,7 +141,11 @@ function tone(f,end=f*.7,d=.12,gain=.085){
  v.gain.setValueAtTime(gain,t);v.gain.exponentialRampToValueAtTime(.0001,t+d)
  o.connect(v).connect(ac.destination);o.start(t);o.stop(t+d)
 }
-function fx(kind){
+function fx(kind,intensity){
+ if(kind==='bounce'){
+  tone(155+95*intensity,78,.13,.19*intensity)
+  tone(690+180*intensity,285,.045,.105*intensity)
+ }
  if(kind==='click'){tone(1580,980,.055);tone(780,540,.07)}
  if(kind==='rail')tone(340,92,.105,.14)
  if(kind==='out')tone(870,65,.42,.12)
@@ -119,8 +153,11 @@ function fx(kind){
 }
 function circle(x,y,r,color){ctx.fillStyle=color;ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fill()}
 function rect(x,y,w,h,r,c){ctx.fillStyle=c;ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fill()}
-function ball(x,y,c,r=15){
- circle(x+2,y+4,r,'#00171188')
+function ball(x,y,c,r=15,z=0){
+ ctx.save();ctx.globalAlpha=1/(1+z/52)
+ circle(x+2,y+4,r,'#00171199')
+ ctx.restore()
+ y-=z*.78;r*=1+z*.002
  let grad=ctx.createRadialGradient(x-r*.35,y-r*.5,0,x,y,r)
  ;['white',colors[c],colors[c],'#101821'].forEach((v,i)=>grad.addColorStop([0,.26,.53,1][i],v))
  circle(x,y,r,grad)
@@ -133,9 +170,31 @@ function draw(balls){
  for(let i=1;i<6;i++)for(const x of [-14,654])circle(x,i*440/6,2,'#ffdfa6')
  ctx.strokeStyle='#dbfff32e';ctx.lineWidth=1;ctx.beginPath();ctx.arc(320,220,83,0,7);ctx.stroke()
  circle(320,220,45,'#05342e');circle(320,220,43,'#c49f63');circle(320,220,40,'#212423');circle(320,222,37,'#03090b')
- for(const b of balls)ball(...b)
+ for(const b of balls.slice().sort((a,b)=>(a[3]||0)-(b[3]||0)))ball(...b)
+ const turn=state.g&&state.g.turn<20&&state.g.turn%4===state.seat&&!anim&&!waiting
+ rect(-20,460,680,90,0,'#091416')
+ rect(0,472,640,70,24,turn?'#1b3839':'#112324')
+ if(!turn)return
+ const color=colors[state.seat]
+ ctx.fillStyle=color;ctx.font='bold 22px system-ui';ctx.textAlign='center'
+ ctx.fillText(aim?'↑　離して投球　・　戻して取消':'↑　ここから台の奥へドラッグ',320,515)
+ for(const x of [44,596])ball(x,506,state.seat,16)
  if(aim){
-  let [x,y,u,v]=aim;ctx.strokeStyle='#ffffffe0';ctx.setLineDash([5,6]);ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+u/5,y+v/5);ctx.stroke();ctx.setLineDash([]);ball(x,y,state.seat)
+  const [x,y,u,v]=aim
+  rect(x-14,473,28,5,2,color)
+  if(v<0){
+   const {w,time}=flight(Math.hypot(u,v))
+   for(let i=1;i<=16;i++){
+    const t=i*time/16,px=x+u*t,py=y+v*t,h=releaseHeight+w*t-gravity*t*t/2
+    if(px<15||px>625||py<15)break
+    if(balls.some(b=>Math.hypot(b[0]-px,b[1]-py,h)<30))break
+    circle(px,py,2,'#09242688');circle(px,py-.78*h,3,'#ffffffc9')
+    if(i===16){
+     ctx.strokeStyle=color;ctx.lineWidth=3;ctx.beginPath();ctx.arc(px,py,17,0,7);ctx.stroke()
+    }
+   }
+  }
+  ball(x,launchY,state.seat,15,releaseHeight)
  }
 }
 function redraw(){draw(shown?.balls.map(b=>[b.x,b.y,b.c])||[[170,95,0],[462,135,1],[204,270,2],[404,336,3]])}
@@ -173,7 +232,7 @@ function update(s){
     const f=frames[Math.max(i,0)]
     draw(f)
     while(events[eventIndex]?.i<=i){
-     const ev=events[eventIndex++];if(i-ev.i<3)fx(ev.kind)
+     const ev=events[eventIndex++];if(i-ev.i<3)fx(ev.kind,ev.intensity)
     }
     for(const e of exits){
      const age=i-e.i
@@ -199,42 +258,37 @@ function update(s){
 function can(){return state.g&&state.g.turn<20&&state.g.turn%4===state.seat&&!anim&&!waiting&&Date.now()+offset>=state.ready}
 setInterval(()=>{
  if(!state.g)return
+ if(wasReady!==!!can()){wasReady=!!can();if(!anim)redraw()}
  const p=state.g.turn%4
- $('msg').textContent=state.order?'最終順位':anim||state.g.turn===20?'投球中…':can()?'あなたの番　短押しで強く'+(online?' '+Math.max(0,Math.ceil((state.ready+25000-Date.now()-offset)/1000))+'秒':''):names[p]+' の番'
+ $('msg').textContent=state.order?'最終順位':anim||state.g.turn===20?'投球中…':can()?'あなたの番　下の帯から投球'+(online?' '+Math.max(0,Math.ceil((state.ready+25000-Date.now()-offset)/1000))+'秒':''):names[p]+' の番'
 },120)
-function pos(e){const b=board.getBoundingClientRect();return [(e.clientX-b.left)*680/b.width-20,(e.clientY-b.top)*480/b.height-20]}
-let start,angle,owner
+function pos(e){const b=board.getBoundingClientRect();return [(e.clientX-b.left)*680/b.width-20,(e.clientY-b.top)*570/b.height-20]}
+let origin,owner
 board.oncontextmenu=e=>e.preventDefault()
 function steer(e){
- const [x,y]=pos(e),u=x-aim[0],v=y-aim[1]
- if(Math.hypot(u,v)>9)angle=Math.atan2(v,u)
-}
-function strength(elapsed){
- const speed=power(elapsed)
- aim[2]=speed*Math.cos(angle);aim[3]=speed*Math.sin(angle)
- return speed
-}
-function gauge(){
- if(!aim)return
- const v=strength(performance.now()-start)
- $('log').textContent='強さ '+Math.round(v/11)+'%　'+(v>900?'場外注意':v<200?'弱':'')
+ const [x,y]=pos(e),[sx,sy]=origin
+ const shot=y<460?throwFrom(sx,x-sx,y-sy):null
+ aim=shot||[sx,launchY,0,0]
+ const speed=Math.hypot(aim[2],aim[3])
+ $('log').textContent=shot?'強さ '+Math.round(speed/11)+'%　仰角 '+flight(speed).elevation.toFixed(1)+'°'+(speed>900?'　場外注意':''):'台の奥へ引いてください'
  redraw()
- requestAnimationFrame(gauge)
 }
 board.onpointerdown=e=>{
  if(!can()||aim||!e.isPrimary||e.button!==0)return
  unlock()
  const [x,y]=pos(e)
- if(x<15||x>625||y<15||y>425||shown.balls.some(b=>Math.hypot(x-b.x,y-b.y)<30)){$('log').textContent='球と重ならない台の内側を選んでください';return}
- owner=e.pointerId;board.setPointerCapture(owner);angle=-Math.PI/2;start=e.timeStamp;aim=[x,y,0,0];gauge()
+ if(y<460){$('log').textContent='台上の球には触れません。下の帯から投げてください';return}
+ origin=[Math.max(15,Math.min(625,x)),y]
+ owner=e.pointerId;board.setPointerCapture(owner);steer(e)
 }
 board.onpointermove=e=>{if(aim&&owner===e.pointerId)steer(e)}
 board.onlostpointercapture=board.onpointercancel=e=>{
  if(aim&&owner===e.pointerId){aim=null;redraw();$('log').textContent='投球キャンセル'}
 }
 board.onpointerup=e=>{
- if(!aim||!can()||owner!==e.pointerId)return
- unlock();steer(e);strength(e.timeStamp-start)
+ if(!aim||owner!==e.pointerId)return
+ unlock();steer(e)
+ if(!can()||!aim[3]){board.onpointercancel(e);return}
  const shot=aim;aim=null;$('log').textContent=''
  if(online){waiting=true;setTimeout(()=>{waiting=false},3000);port.postMessage({key:state.key,turn:state.g.turn,shot})}
  else move(shot)
@@ -253,7 +307,7 @@ function practice(){
 }
 const embedded=online
 online=false
-$('help').textContent='短押しで強く、長押しで弱く。方向はドラッグ、押すだけなら上へ。'
+$('help').textContent='長く引くほど強く高く飛びます。帯に戻すと取消。'
 practice()
 if(embedded){
  function connect(channel){

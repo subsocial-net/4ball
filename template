@@ -4,15 +4,16 @@
 </style>
 <main><header><h1>SINK <em>FOUR</em></h1><span id="mode"></span><button id="audioBtn">音 ON</button></header>
 <div id="cards"></div><div id="line"><span id="msg"></span><b id="round"></b></div>
-<canvas width="1360" height="960" id="board"></canvas>
+<canvas width="1360" height="1140" id="board"></canvas>
 <div id="log"></div><div id="result"></div>
 <footer><span>参加無料</span><span>1位 10　2位 5　3位 2　4位 0 SC</span></footer>
 <div id="help"></div>
-<details><summary>遊び方・得点</summary>空いた位置を押し、投げたい方向へ指かマウスを滑らせて離します。方向を変えなければ真上へ。短押しで強く、@@seconds@@秒以上で最弱。強く壁に当たると場外になり、穴と同じ失点です。各自5球、持ち点5。相手球を落とすと相手から1点、自分の球なら他の3人に各1点。残球の加点なし。同点は相手を落とした数、自滅の少なさ、事前抽選の順。</details></main>
+<details><summary>遊び方・得点</summary>台に直接または他の球を介して触れている球には、身体のどの部分でも触れられません。手前の帯から台の奥へ引き、離して投げます。長く引くほど強く高く飛びます。帯に戻すと取消。点線は最初の接触までの目安です。壁を越えたり強く当たりすぎたりすると場外になり、穴と同じ失点です。各自5球、持ち点5。相手球を落とすと相手から1点、自分の球なら他の3人に各1点。残球の加点なし。同点は相手を落とした数、自滅の少なさ、事前抽選の順。</details></main>
 <script>
 /*ENGINE*/
 const $=id=>document.getElementById(id),board=$('board'),ctx=board.getContext('2d'),colors=@@colors@@,names=['赤','青','緑','黄']
 ctx.scale(2,2);ctx.translate(20,20)
+let wasReady=false
 let online=parent!==window,port,state={},aim,anim,shown,local,ac,sound=true,offset=0,waiting=false,seen='',timer
 function unlock(){
  try{ac??=new (window.AudioContext||window.webkitAudioContext)();if(ac.state==='suspended')ac.resume()}catch{}
@@ -25,7 +26,11 @@ function tone(f,end=f*.7,d=.12,gain=.085){
  v.gain.setValueAtTime(@@gain@@,t);v.gain.exponentialRampToValueAtTime(.0001,t+d)
  o.connect(v).connect(ac.destination);o.start(t);o.stop(t+d)
 }
-function fx(kind){
+function fx(kind,intensity){
+ if(kind==='bounce'){
+  tone(155+95*intensity,78,.13,.19*intensity)
+  tone(690+180*intensity,285,.045,.105*intensity)
+ }
  if(kind==='click'){tone(1580,980,.055);tone(780,540,.07)}
  if(kind==='rail')tone(340,92,.105,.14)
  if(kind==='out')tone(870,65,.42,.12)
@@ -33,8 +38,11 @@ function fx(kind){
 }
 function circle(x,y,r,color){ctx.fillStyle=color;ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fill()}
 function rect(x,y,w,h,r,c){ctx.fillStyle=c;ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fill()}
-function ball(x,y,c,r=@@radius@@){
- circle(x+2,y+4,r,'#00171188')
+function ball(x,y,c,r=@@radius@@,z=0){
+ ctx.save();ctx.globalAlpha=1/(1+z/52)
+ circle(x+2,y+4,r,'#00171199')
+ ctx.restore()
+ y-=z*.78;r*=1+z*.002
  let grad=ctx.createRadialGradient(x-r*.35,y-r*.5,0,x,y,r)
  ;['white',colors[c],colors[c],'#101821'].forEach((v,i)=>grad.addColorStop([0,.26,.53,1][i],v))
  circle(x,y,r,grad)
@@ -47,9 +55,31 @@ function draw(balls){
  for(let i=1;i<6;i++)for(const x of [-14,654])circle(x,i*440/6,2,'#ffdfa6')
  ctx.strokeStyle='#dbfff32e';ctx.lineWidth=1;ctx.beginPath();ctx.arc(320,220,83,0,7);ctx.stroke()
  circle(320,220,45,'#05342e');circle(320,220,43,'#c49f63');circle(320,220,40,'#212423');circle(320,222,37,'#03090b')
- for(const b of balls)ball(...b)
+ for(const b of balls.slice().sort((a,b)=>(a[3]||0)-(b[3]||0)))ball(...b)
+ const turn=state.g&&state.g.turn<20&&state.g.turn%4===state.seat&&!anim&&!waiting
+ rect(-20,460,680,90,0,'#091416')
+ rect(0,472,640,70,24,turn?'#1b3839':'#112324')
+ if(!turn)return
+ const color=colors[state.seat]
+ ctx.fillStyle=color;ctx.font='bold 22px system-ui';ctx.textAlign='center'
+ ctx.fillText(aim?'↑　離して投球　・　戻して取消':'↑　ここから台の奥へドラッグ',320,515)
+ for(const x of [44,596])ball(x,506,state.seat,16)
  if(aim){
-  let [x,y,u,v]=aim;ctx.strokeStyle='#ffffffe0';ctx.setLineDash([5,6]);ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+u/5,y+v/5);ctx.stroke();ctx.setLineDash([]);ball(x,y,state.seat)
+  const [x,y,u,v]=aim
+  rect(x-14,473,28,5,2,color)
+  if(v<0){
+   const {w,time}=flight(Math.hypot(u,v))
+   for(let i=1;i<=16;i++){
+    const t=i*time/16,px=x+u*t,py=y+v*t,h=releaseHeight+w*t-gravity*t*t/2
+    if(px<@@radius@@||px>@@right@@||py<@@radius@@)break
+    if(balls.some(b=>Math.hypot(b[0]-px,b[1]-py,h)<@@diameter@@))break
+    circle(px,py,2,'#09242688');circle(px,py-.78*h,3,'#ffffffc9')
+    if(i===16){
+     ctx.strokeStyle=color;ctx.lineWidth=3;ctx.beginPath();ctx.arc(px,py,17,0,7);ctx.stroke()
+    }
+   }
+  }
+  ball(x,launchY,state.seat,@@radius@@,releaseHeight)
  }
 }
 function redraw(){draw(shown?.balls.map(b=>[b.x,b.y,b.c])||[[170,95,0],[462,135,1],[204,270,2],[404,336,3]])}
@@ -87,7 +117,7 @@ function update(s){
     const f=frames[Math.max(i,0)]
     draw(f)
     while(events[eventIndex]?.i<=i){
-     const ev=events[eventIndex++];if(i-ev.i<3)fx(ev.kind)
+     const ev=events[eventIndex++];if(i-ev.i<3)fx(ev.kind,ev.intensity)
     }
     for(const e of exits){
      const age=i-e.i
@@ -113,42 +143,37 @@ function update(s){
 function can(){return state.g&&state.g.turn<20&&state.g.turn%4===state.seat&&!anim&&!waiting&&Date.now()+offset>=state.ready}
 setInterval(()=>{
  if(!state.g)return
+ if(wasReady!==!!can()){wasReady=!!can();if(!anim)redraw()}
  const p=state.g.turn%4
- $('msg').textContent=state.order?'最終順位':anim||state.g.turn===20?'投球中…':can()?'あなたの番　短押しで強く'+(online?' '+Math.max(0,Math.ceil((state.ready+25000-Date.now()-offset)/1000))+'秒':''):names[p]+' の番'
+ $('msg').textContent=state.order?'最終順位':anim||state.g.turn===20?'投球中…':can()?'あなたの番　下の帯から投球'+(online?' '+Math.max(0,Math.ceil((state.ready+25000-Date.now()-offset)/1000))+'秒':''):names[p]+' の番'
 },120)
-function pos(e){const b=board.getBoundingClientRect();return [(e.clientX-b.left)*680/b.width-20,(e.clientY-b.top)*480/b.height-20]}
-let start,angle,owner
+function pos(e){const b=board.getBoundingClientRect();return [(e.clientX-b.left)*680/b.width-20,(e.clientY-b.top)*570/b.height-20]}
+let origin,owner
 board.oncontextmenu=e=>e.preventDefault()
 function steer(e){
- const [x,y]=pos(e),u=x-aim[0],v=y-aim[1]
- if(Math.hypot(u,v)>9)angle=Math.atan2(v,u)
-}
-function strength(elapsed){
- const speed=power(elapsed)
- aim[2]=speed*Math.cos(angle);aim[3]=speed*Math.sin(angle)
- return speed
-}
-function gauge(){
- if(!aim)return
- const v=strength(performance.now()-start)
- $('log').textContent='強さ '+Math.round(v/@@percent@@)+'%　'+(v>@@exit@@?'場外注意':v<200?'弱':'')
+ const [x,y]=pos(e),[sx,sy]=origin
+ const shot=y<460?throwFrom(sx,x-sx,y-sy):null
+ aim=shot||[sx,launchY,0,0]
+ const speed=Math.hypot(aim[2],aim[3])
+ $('log').textContent=shot?'強さ '+Math.round(speed/@@percent@@)+'%　仰角 '+flight(speed).elevation.toFixed(1)+'°'+(speed>@@exit@@?'　場外注意':''):'台の奥へ引いてください'
  redraw()
- requestAnimationFrame(gauge)
 }
 board.onpointerdown=e=>{
  if(!can()||aim||!e.isPrimary||e.button!==0)return
  unlock()
  const [x,y]=pos(e)
- if(x<@@radius@@||x>@@right@@||y<@@radius@@||y>@@bottom@@||shown.balls.some(b=>Math.hypot(x-b.x,y-b.y)<@@diameter@@)){$('log').textContent='球と重ならない台の内側を選んでください';return}
- owner=e.pointerId;board.setPointerCapture(owner);angle=-Math.PI/2;start=e.timeStamp;aim=[x,y,0,0];gauge()
+ if(y<460){$('log').textContent='台上の球には触れません。下の帯から投げてください';return}
+ origin=[Math.max(@@radius@@,Math.min(@@right@@,x)),y]
+ owner=e.pointerId;board.setPointerCapture(owner);steer(e)
 }
 board.onpointermove=e=>{if(aim&&owner===e.pointerId)steer(e)}
 board.onlostpointercapture=board.onpointercancel=e=>{
  if(aim&&owner===e.pointerId){aim=null;redraw();$('log').textContent='投球キャンセル'}
 }
 board.onpointerup=e=>{
- if(!aim||!can()||owner!==e.pointerId)return
- unlock();steer(e);strength(e.timeStamp-start)
+ if(!aim||owner!==e.pointerId)return
+ unlock();steer(e)
+ if(!can()||!aim[3]){board.onpointercancel(e);return}
  const shot=aim;aim=null;$('log').textContent=''
  if(online){waiting=true;setTimeout(()=>{waiting=false},3000);port.postMessage({key:state.key,turn:state.g.turn,shot})}
  else move(shot)
@@ -167,7 +192,7 @@ function practice(){
 }
 const embedded=online
 online=false
-$('help').textContent='短押しで強く、長押しで弱く。方向はドラッグ、押すだけなら上へ。'
+$('help').textContent='長く引くほど強く高く飛びます。帯に戻すと取消。'
 practice()
 if(embedded){
  function connect(channel){

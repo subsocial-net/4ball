@@ -9,7 +9,7 @@ export function compileSettings(config){
  const {appearance:a,physics:p,input:i}=config
  keys(a,'colors volume')
  keys(p,'radius friction drag ballRestitution railRestitution exitSpeed')
- keys(i,'minSpeed maxSpeed holdMs curve')
+ keys(i,'minSpeed maxSpeed pullLength curve')
  if(!Array.isArray(a.colors)||a.colors.length!==4||
     !a.colors.every(c=>typeof c==='string'&&/^#[a-f0-9]{6}$/i.test(c))||
     new Set(a.colors.map(c=>c.toLowerCase())).size!==4)throw Error('Invalid colors')
@@ -25,7 +25,7 @@ export function compileSettings(config){
  range(p.railRestitution,.5,1)
  range(i.minSpeed,40,200)
  range(i.maxSpeed,1000,1200)
- range(i.holdMs,400,3000)
+ range(i.pullLength,150,320)
  range(i.curve,1,3)
  range(p.exitSpeed,500,i.maxSpeed)
  const r=p.radius,d=2*r
@@ -36,7 +36,7 @@ export function compileSettings(config){
   step:d+2,inset:r+1,offset:d+6,friction:p.friction,drag:p.drag,
   impulse:(1+p.ballRestitution)/2,rail:p.railRestitution,exit:p.exitSpeed,
   low:i.minSpeed,spread:i.maxSpeed-i.minSpeed,limit:i.maxSpeed+1,
-  percent:i.maxSpeed/100,hold:i.holdMs,seconds:i.holdMs/1000,curve:i.curve
+  percent:i.maxSpeed/100,pull:i.pullLength,curve:i.curve
  }
  return source=>source.replace(/@@(\w+)@@/g,(_,key)=>{
   if(!Object.hasOwn(values,key))throw Error('Unknown setting: '+key)

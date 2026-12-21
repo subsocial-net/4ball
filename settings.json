@@ -14,7 +14,7 @@
   "input": {
     "minSpeed": 90,
     "maxSpeed": 1100,
-    "holdMs": 1200,
-    "curve": 1.6
+    "pullLength": 240,
+    "curve": 1.25
   }
 }

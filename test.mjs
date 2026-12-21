@@ -6,13 +6,11 @@ import {mkdtempSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 const settings=JSON.parse(readFileSync('settings.json','utf8'))
 const {radius,exitSpeed}=settings.physics
-const {minSpeed,maxSpeed,holdMs}=settings.input
+const {minSpeed,maxSpeed,pullLength}=settings.input
 let g=fresh()
 sink(g,0);sink(g,0);sink(g,2);assert.deepEqual(g.score,[0,7,6,7])
-assert.deepEqual(simulate(fresh(),[320,220,0,0]).g.score,[2,6,6,6])
-for(const shot of [[20,60,-300,0],[620,60,300,0],[60,20,0,-300],[60,420,0,300]]){
- const b=simulate(fresh(),shot).g.balls[0];assert(b.x>30&&b.x<610&&b.y>30&&b.y<410)
-}
+assert.throws(()=>simulate(fresh(),[320,220,0,0]))
+assert.throws(()=>simulate(fresh(),[200,420,0,300]))
 let a=new Arena()
 a.enter('a','sh',1);a.enter('b','sc',2);assert.equal(a.q.length,1)
 a.enter('a','c');assert.equal(a.q.length,0)
@@ -35,9 +33,9 @@ for(const id of 'abcd')svc.comment(id,id,'sh')
 const watch=svc.request(null)
 assert.equal(watch.seat,-1);assert(!watch.ids)
 const players=[...'abcd'].sort((x,y)=>svc.request(x).seat-svc.request(y).seat)
-assert.throws(()=>svc.request(players[1],{key:watch.key,turn:0,shot:[50,50,0,0]}))
-svc.request(players[0],{key:watch.key,turn:0,shot:[50,50,0,0]})
-assert.throws(()=>svc.request(players[0],{key:watch.key,turn:0,shot:[50,50,0,0]}))
+assert.throws(()=>svc.request(players[1],{key:watch.key,turn:0,shot:[100,420,0,-300]}))
+svc.request(players[0],{key:watch.key,turn:0,shot:[100,420,0,-300]})
+assert.throws(()=>svc.request(players[0],{key:watch.key,turn:0,shot:[100,420,0,-300]}))
 for(let i=1;i<=20;i++)svc.tick(Date.now()+i*30000)
 svc.close()
 let tx=[]
@@ -52,27 +50,35 @@ for(let i=0;i<30;i++){
  }
 }
 console.log('PASS')
-import {power} from './engine.mjs'
-assert(power(0)>power(holdMs/2)&&power(holdMs/2)>power(holdMs))
-assert.equal(power(holdMs+1),minSpeed)
-assert(Math.abs(power(0)-maxSpeed)<1e-9)
-for(const [x,y,u,v] of [[radius,120,-maxSpeed,0],[640-radius,120,maxSpeed,0],[140,radius,0,-maxSpeed],[140,440-radius,0,maxSpeed]]){
- const r=simulate(fresh(),[x,y,u,v])
- const exits=maxSpeed-(settings.physics.friction+settings.physics.drag*maxSpeed)>exitSpeed
- assert.deepEqual(r.g.score,exits?[2,6,6,6]:[5,5,5,5])
- assert.equal(r.events[0].kind,exits?'out':'rail')
+import {power,throwFrom,flight,releaseHeight} from './engine.mjs'
+assert.equal(throwFrom(200,0,0),null)
+assert.equal(throwFrom(200,0,12),null)
+assert(throwFrom(200,40,-70)[2]>0)
+assert(power(14)<power(pullLength/2)&&power(pullLength/2)<power(pullLength))
+assert.equal(power(14),minSpeed)
+assert(Math.abs(power(pullLength+5)-maxSpeed)<1e-9)
+assert(flight(minSpeed).elevation<flight(maxSpeed).elevation)
+const weak=simulate(fresh(),[150,420,0,-minSpeed])
+assert(weak.frames[0][0][3]>radius*2)
+const impacts=weak.events.filter(e=>e.kind==='bounce')
+assert(impacts.length>=2&&impacts[0].intensity>impacts[1].intensity)
+const strong=simulate(fresh(),[150,420,0,-800])
+assert(strong.events.find(e=>e.kind==='bounce').intensity>impacts[0].intensity)
+assert(strong.frames.some(f=>f[0]?.[3]>releaseHeight))
+const over=fresh()
+over.balls.push({x:150,y:410,u:0,v:0,c:2})
+const airborne=simulate(over,[150,420,0,-800])
+assert.equal(airborne.events[0].kind,'bounce')
+assert.equal(airborne.frames[4][0][1],410)
+if(radius===15&&minSpeed===90&&maxSpeed===1100){
+ const hole=simulate(fresh(),[320,420,0,-600])
+ assert.equal(hole.events[0].kind,'hole')
+ assert.deepEqual(hole.g.score,[2,6,6,6])
+ const out=simulate(fresh(),[320,420,0,-1100])
+ assert.equal(out.events[0].kind,'out')
+ assert.deepEqual(out.g.score,hole.g.score)
 }
-let victim=fresh()
-victim.balls.push({x:550,y:110,u:0,v:0,c:1})
-const hit=simulate(victim,[550-2*radius-5,110,maxSpeed,0])
-assert(hit.events.some(e=>e.kind==='click'))
-const expected=fresh()
-for(const e of hit.events.filter(e=>['out','hole'].includes(e.kind)))sink(expected,e.c)
-assert.deepEqual(hit.g.score,expected.score)
-if(radius===15&&maxSpeed===1100&&exitSpeed===900&&settings.physics.ballRestitution===.98&&settings.physics.friction===.85&&settings.physics.drag===.00095){
- assert.deepEqual(hit.g.score,[6,4,5,5])
- assert(hit.events.some(e=>e.kind==='out'))
-}
+assert.deepEqual(simulate(fresh(),[150,420,0,-800],false).g,strong.g)
 console.log('PASS physics')
 import {matches,repository} from './subsocial.mjs'
 import {readFileSync} from 'node:fs'
@@ -95,7 +101,7 @@ assert.equal(source('docs/index.html'),page)
 assert.equal(offline.replace(/<meta http-equiv="Content-Security-Policy"[^>]+>/,''),page)
 assert(!page.includes('@@'))
 for(const bad of [{extra:true},{physics:{...settings.physics,radius:-1}},
- {input:{...settings.input,holdMs:0}},
+ {input:{...settings.input,pullLength:0}},
  {appearance:{...settings.appearance,colors:['</script>',...settings.appearance.colors.slice(1)]}}]){
  assert.throws(()=>compileSettings({...settings,...bad}))
 }
