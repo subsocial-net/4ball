@@ -1,0 +1,20 @@
+{
+  "appearance": {
+    "colors": ["#ff606b", "#5aaaff", "#55e7a2", "#ffce49"],
+    "volume": 1
+  },
+  "physics": {
+    "radius": 15,
+    "friction": 0.85,
+    "drag": 0.00095,
+    "ballRestitution": 0.98,
+    "railRestitution": 0.95,
+    "exitSpeed": 900
+  },
+  "input": {
+    "minSpeed": 90,
+    "maxSpeed": 1100,
+    "holdMs": 1200,
+    "curve": 1.6
+  }
+}

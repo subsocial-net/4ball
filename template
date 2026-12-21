@@ -8,10 +8,10 @@
 <div id="log"></div><div id="result"></div>
 <footer><span>参加無料</span><span>1位 10　2位 5　3位 2　4位 0 SC</span></footer>
 <div id="help"></div>
-<details><summary>遊び方・得点</summary>空いた位置を押し、投げたい方向へ指かマウスを滑らせて離します。方向を変えなければ真上へ。短押しで強く、1.2秒以上で最弱。強く壁に当たると場外になり、穴と同じ失点です。各自5球、持ち点5。相手球を落とすと相手から1点、自分の球なら他の3人に各1点。残球の加点なし。同点は相手を落とした数、自滅の少なさ、事前抽選の順。</details></main>
+<details><summary>遊び方・得点</summary>空いた位置を押し、投げたい方向へ指かマウスを滑らせて離します。方向を変えなければ真上へ。短押しで強く、@@seconds@@秒以上で最弱。強く壁に当たると場外になり、穴と同じ失点です。各自5球、持ち点5。相手球を落とすと相手から1点、自分の球なら他の3人に各1点。残球の加点なし。同点は相手を落とした数、自滅の少なさ、事前抽選の順。</details></main>
 <script>
 /*ENGINE*/
-const $=id=>document.getElementById(id),board=$('board'),ctx=board.getContext('2d'),colors=['#ff606b','#5aaaff','#55e7a2','#ffce49'],names=['赤','青','緑','黄']
+const $=id=>document.getElementById(id),board=$('board'),ctx=board.getContext('2d'),colors=@@colors@@,names=['赤','青','緑','黄']
 ctx.scale(2,2);ctx.translate(20,20)
 let online=parent!==window,port,state={},aim,anim,shown,local,ac,sound=true,offset=0,waiting=false,seen='',timer
 function unlock(){
@@ -22,7 +22,7 @@ function tone(f,end=f*.7,d=.12,gain=.085){
  if(!sound||!ac||ac.state!=='running')return
  const o=ac.createOscillator(),v=ac.createGain(),t=ac.currentTime
  o.frequency.setValueAtTime(f,t);o.frequency.exponentialRampToValueAtTime(end,t+d)
- v.gain.setValueAtTime(gain,t);v.gain.exponentialRampToValueAtTime(.0001,t+d)
+ v.gain.setValueAtTime(@@gain@@,t);v.gain.exponentialRampToValueAtTime(.0001,t+d)
  o.connect(v).connect(ac.destination);o.start(t);o.stop(t+d)
 }
 function fx(kind){
@@ -33,7 +33,7 @@ function fx(kind){
 }
 function circle(x,y,r,color){ctx.fillStyle=color;ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fill()}
 function rect(x,y,w,h,r,c){ctx.fillStyle=c;ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fill()}
-function ball(x,y,c,r=15){
+function ball(x,y,c,r=@@radius@@){
  circle(x+2,y+4,r,'#00171188')
  let grad=ctx.createRadialGradient(x-r*.35,y-r*.5,0,x,y,r)
  ;['white',colors[c],colors[c],'#101821'].forEach((v,i)=>grad.addColorStop([0,.26,.53,1][i],v))
@@ -93,9 +93,9 @@ function update(s){
      const age=i-e.i
      if(age<0||age>8)continue
      const out=e.kind==='out',q=age/9
-     const x=out?e.x+(e.x<15?-48:e.x>625?48:0)*q:e.x+(320-e.x)*q
-     const y=out?e.y+(e.y<15?-48:e.y>425?48:0)*q:e.y+(220-e.y)*q
-     ball(x,y,e.c,15*(1-q))
+     const x=out?e.x+(e.x<@@radius@@?-48:e.x>@@right@@?48:0)*q:e.x+(320-e.x)*q
+     const y=out?e.y+(e.y<@@radius@@?-48:e.y>@@bottom@@?48:0)*q:e.y+(220-e.y)*q
+     ball(x,y,e.c,@@radius@@*(1-q))
     }
     anim=requestAnimationFrame(play);return
    }
@@ -131,7 +131,7 @@ function strength(elapsed){
 function gauge(){
  if(!aim)return
  const v=strength(performance.now()-start)
- $('log').textContent='強さ '+Math.round(v/11)+'%　'+(v>900?'場外注意':v<200?'弱':'')
+ $('log').textContent='強さ '+Math.round(v/@@percent@@)+'%　'+(v>@@exit@@?'場外注意':v<200?'弱':'')
  redraw()
  requestAnimationFrame(gauge)
 }
@@ -139,7 +139,7 @@ board.onpointerdown=e=>{
  if(!can()||aim||!e.isPrimary||e.button!==0)return
  unlock()
  const [x,y]=pos(e)
- if(x<15||x>625||y<15||y>425||shown.balls.some(b=>Math.hypot(x-b.x,y-b.y)<30)){$('log').textContent='球と重ならない台の内側を選んでください';return}
+ if(x<@@radius@@||x>@@right@@||y<@@radius@@||y>@@bottom@@||shown.balls.some(b=>Math.hypot(x-b.x,y-b.y)<@@diameter@@)){$('log').textContent='球と重ならない台の内側を選んでください';return}
  owner=e.pointerId;board.setPointerCapture(owner);angle=-Math.PI/2;start=e.timeStamp;aim=[x,y,0,0];gauge()
 }
 board.onpointermove=e=>{if(aim&&owner===e.pointerId)steer(e)}

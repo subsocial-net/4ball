@@ -72,3 +72,26 @@ const offline=JSON.parse(readFileSync('4ball.json','utf8')).html
 assert(offline.includes("connect-src 'none'"))
 assert(!/https?:|\bfetch\(|\bWebSocket\(/i.test(offline))
 console.log('PASS offline')
+import {compileSettings} from './settings.mjs'
+const settings=JSON.parse(readFileSync('settings.json','utf8'))
+const render=compileSettings(settings)
+const source=path=>readFileSync(path,'utf8')
+const compiled=render(source('engine.template'))
+assert.equal(source('engine.mjs'),compiled,'Run node build.mjs')
+const page=render(source('template')).replace('/*ENGINE*/',()=>compiled.replaceAll('export ',''))
+assert.equal(source('index.html'),page)
+assert.equal(source('docs/index.html'),page)
+assert.equal(offline.replace(/<meta http-equiv="Content-Security-Policy"[^>]+>/,''),page)
+assert(!page.includes('@@'))
+for(const bad of [{extra:true},{physics:{...settings.physics,radius:-1}},
+ {input:{...settings.input,holdMs:0}},
+ {appearance:{...settings.appearance,colors:['</script>',...settings.appearance.colors.slice(1)]}}]){
+ assert.throws(()=>compileSettings({...settings,...bad}))
+}
+const updated=structuredClone(settings)
+updated.appearance.colors[0]='#f24133'
+updated.physics.radius=14
+const preview=compileSettings(updated)
+assert(preview(source('template')).includes('#f24133'))
+assert(preview(source('engine.template')).includes('x<14'))
+console.log('PASS settings and distribution consistency')

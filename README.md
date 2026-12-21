@@ -4,7 +4,17 @@
 
 ## 試す
 
-index.html を直接開くと練習。SCなし。Node.js 24で依存パッケージ不要。変更時は node build.mjs で template と engine.mjs から再生成。node test.mjs で試験。node demo.mjs でローカル模擬トピック。http://127.0.0.1:8793/?A を開き、別タブで末尾を B C D E に変更。A〜Dで sh を送信しEで観戦。模擬サーバーの身元は自己申告のため外部公開禁止。
+index.html を直接開くと練習。SCなし。Node.js 24で依存パッケージ不要。変更時は node build.mjs で再生成。node test.mjs で試験。node demo.mjs でローカル模擬トピック。http://127.0.0.1:8793/?A を開き、別タブで末尾を B C D E に変更。A〜Dで sh を送信しEで観戦。模擬サーバーの身元は自己申告のため外部公開禁止。
+
+## 設定変更
+
+設定の原本はルートの `settings.json`。Node.js 24 でリポジトリ直下から `node build.mjs && node test.mjs` を実行し、生成物も同じコミットで更新する。設定だけをGitHubで編集しても配信版は変わらない。
+
+- appearance は赤・青・緑・黄の順の4色と音量倍率（0.01〜1）。消音は画面の音ボタンで切り替える。
+- physics は球の半径、摩擦、速度に比例する抵抗、球同士と壁の反発係数、場外判定速度。
+- input は最低・最高初速、最弱になるまでの時間（ミリ秒）、押下時間の曲線。許容範囲は settings.mjs で検査する。
+- 描画・操作の原本は template、物理・CPUの原本は engine.template。生成される engine.mjs、index.html、docs/index.html、4ball.json は直接変更しない。実行中に外部ファイルを取得しない。
+- 対戦に影響する設定変更は試験と再審査を行い、サーバーとクライアントで同じ版を使用する。試合中に切り替えない。設定分離はSubsocial側の自動承認を有効にするものではない。
 
 ## Subsocial の通常URL登録
 
