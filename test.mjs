@@ -36,7 +36,11 @@ const players=[...'abcd'].sort((x,y)=>svc.request(x).seat-svc.request(y).seat)
 assert.throws(()=>svc.request(players[1],{key:watch.key,turn:0,shot:[100,420,0,-300]}))
 svc.request(players[0],{key:watch.key,turn:0,shot:[100,420,0,-300]})
 assert.throws(()=>svc.request(players[0],{key:watch.key,turn:0,shot:[100,420,0,-300]}))
-for(let i=1;i<=20;i++)svc.tick(Date.now()+i*30000)
+for(let i=1;i<=20;i++){
+ const state=svc.request(players[0])
+ svc.tick(state.ready+(state.g.turn===20?0:25000))
+}
+assert.equal(svc.request(players[0]).order.length,4)
 svc.close()
 let tx=[]
 svc=service(file,async e=>{tx.push(e);return true})
