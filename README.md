@@ -8,7 +8,7 @@ index.html を直接開くと練習。SCなし。Node.js 24で依存パッケー
 
 ## 設定変更
 
-設定の原本はルートの `settings.json`。Node.js 24 でリポジトリ直下から `node build.mjs && node test.mjs` を実行し、生成物も同じコミットで更新する。設定だけをGitHubで編集しても配信版は変わらない。
+設定の原本はルートの [settings.json](settings.json)。main への変更時に [Rebuild 4Ball](https://github.com/subsocial-net/4ball/actions/workflows/rebuild.yml) が Node.js 24 で再生成とテストを実行し、合格した場合だけ差分のある生成物を自動コミットする。失敗時は設定変更だけが残り、配信ファイルは旧版を維持する。設定を修正して再度コミットするか、Actions から手動で再実行できる。Subsocial の取り込み・審査は別工程。ローカルでも `node build.mjs && node test.mjs` で確認可能。
 
 - appearance は赤・青・緑・黄の順の4色と音量倍率（0.01〜1）。消音は画面の音ボタンで切り替える。
 - physics は球の半径、摩擦、速度に比例する抵抗、球同士と壁の反発係数、場外判定速度。

@@ -4,6 +4,9 @@ import {Arena} from './arena.mjs'
 import {service} from './service.mjs'
 import {mkdtempSync} from 'node:fs'
 import {tmpdir} from 'node:os'
+const settings=JSON.parse(readFileSync('settings.json','utf8'))
+const {radius,exitSpeed}=settings.physics
+const {minSpeed,maxSpeed,holdMs}=settings.input
 let g=fresh()
 sink(g,0);sink(g,0);sink(g,2);assert.deepEqual(g.score,[0,7,6,7])
 assert.deepEqual(simulate(fresh(),[320,220,0,0]).g.score,[2,6,6,6])
@@ -50,18 +53,26 @@ for(let i=0;i<30;i++){
 }
 console.log('PASS')
 import {power} from './engine.mjs'
-assert(power(50)>power(450)&&power(450)>power(1100))
-assert.equal(power(1500),90)
-for(const [x,y,u,v] of [[20,120,-1080,0],[620,120,1080,0],[140,20,0,-1080],[140,420,0,1080]]){
+assert(power(0)>power(holdMs/2)&&power(holdMs/2)>power(holdMs))
+assert.equal(power(holdMs+1),minSpeed)
+assert(Math.abs(power(0)-maxSpeed)<1e-9)
+for(const [x,y,u,v] of [[radius,120,-maxSpeed,0],[640-radius,120,maxSpeed,0],[140,radius,0,-maxSpeed],[140,440-radius,0,maxSpeed]]){
  const r=simulate(fresh(),[x,y,u,v])
- assert.deepEqual(r.g.score,[2,6,6,6])
- assert.equal(r.events[0].kind,'out')
+ const exits=maxSpeed-(settings.physics.friction+settings.physics.drag*maxSpeed)>exitSpeed
+ assert.deepEqual(r.g.score,exits?[2,6,6,6]:[5,5,5,5])
+ assert.equal(r.events[0].kind,exits?'out':'rail')
 }
 let victim=fresh()
 victim.balls.push({x:550,y:110,u:0,v:0,c:1})
-const hit=simulate(victim,[515,110,1100,0])
-assert.deepEqual(hit.g.score,[6,4,5,5])
-assert(hit.events.some(e=>e.kind==='out'))
+const hit=simulate(victim,[550-2*radius-5,110,maxSpeed,0])
+assert(hit.events.some(e=>e.kind==='click'))
+const expected=fresh()
+for(const e of hit.events.filter(e=>['out','hole'].includes(e.kind)))sink(expected,e.c)
+assert.deepEqual(hit.g.score,expected.score)
+if(radius===15&&maxSpeed===1100&&exitSpeed===900&&settings.physics.ballRestitution===.98&&settings.physics.friction===.85&&settings.physics.drag===.00095){
+ assert.deepEqual(hit.g.score,[6,4,5,5])
+ assert(hit.events.some(e=>e.kind==='out'))
+}
 console.log('PASS physics')
 import {matches,repository} from './subsocial.mjs'
 import {readFileSync} from 'node:fs'
@@ -73,7 +84,7 @@ assert(offline.includes("connect-src 'none'"))
 assert(!/https?:|\bfetch\(|\bWebSocket\(/i.test(offline))
 console.log('PASS offline')
 import {compileSettings} from './settings.mjs'
-const settings=JSON.parse(readFileSync('settings.json','utf8'))
+
 const render=compileSettings(settings)
 const source=path=>readFileSync(path,'utf8')
 const compiled=render(source('engine.template'))
@@ -89,7 +100,7 @@ for(const bad of [{extra:true},{physics:{...settings.physics,radius:-1}},
  assert.throws(()=>compileSettings({...settings,...bad}))
 }
 const updated=structuredClone(settings)
-updated.appearance.colors[0]='#f24133'
+updated.appearance.colors=['#f24133','#3333ff','#22ff22','#ffee00']
 updated.physics.radius=14
 const preview=compileSettings(updated)
 assert(preview(source('template')).includes('#f24133'))
