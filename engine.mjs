@@ -10,9 +10,9 @@ export function ranking(g){
  return [0,1,2,3].sort((a,b)=>g.score[b]-g.score[a]||g.hits[b]-g.hits[a]||g.fault[a]-g.fault[b]||g.lot[a]-g.lot[b])
 }
 // Coordinates are in table units. z is the gap between ball and cloth.
-export const launchY=420, releaseHeight=54, gravity=1800
+export const ROUNDS=8, TURNS=ROUNDS*4, LIMIT=20000, CPU_MS=2850, releaseHeight=54, gravity=1800
 export function power(distance){
- return 90+1010*Math.pow(Math.min(1,Math.max(0,distance-14)/(240-14)),1.25)
+ return 90+1010*Math.pow(Math.min(1,Math.max(0,distance-12)/(262-12)),1.25)
 }
 export function flight(speed){
  const fraction=(speed-90)/1010
@@ -21,18 +21,33 @@ export function flight(speed){
  const time=(w+Math.sqrt(w*w+2*gravity*releaseHeight))/gravity
  return {w,time,elevation}
 }
-export function throwFrom(x,dx,dy){
- if(dy>-14)return null
- const angle=Math.max(-1.2,Math.min(1.2,Math.atan2(dx,-dy)))
- const speed=power(Math.hypot(dx,dy))
- return [x,launchY,speed*Math.sin(angle),-speed*Math.cos(angle)]
+export function throwFrom(x,y,dx,dy,bonus=0){
+ const d=Math.hypot(dx,dy)
+ if(d<12)return null
+ const speed=power(d+bonus)
+ return [x,y,-dx*speed/d,-dy*speed/d]
+}
+export function validShot(shot,preview=false){
+ if(!Array.isArray(shot)||shot.length!==4||!shot.every(Number.isFinite))return false
+ const [x,y,u,v]=shot,speed=Math.hypot(u,v)
+ return x>=15&&x<=625&&y>=15&&y<=425&&
+ (preview||speed>=90-1e-6)&&speed<=1101-1+1e-6
+}
+export function cpuAim(shot,age,turn){
+ if(!shot||age<0||age>=CPU_MS)return null
+ const [x,y,u,v]=shot
+ const q=age/CPU_MS,feint=turn%3===1
+ if(feint&&q>.34&&q<.43)return null
+ const f=feint&&q<.34?Math.sin(q/.34*Math.PI)*.72:Math.min(1,Math.max(0,(q-(feint?.43:.05))/.42))
+ const a=(feint&&q<.34?.6:0)+Math.sin(q*14)*.22*Math.max(0,1-q/.9)
+ return [x,y,f*(u*Math.cos(a)-v*Math.sin(a)),f*(v*Math.cos(a)+u*Math.sin(a))]
 }
 export function simulate(old,shot,record=true){
  const g=structuredClone(old),p=g.turn%4,B=g.balls,frames=[],lost=[],events=[]
  function emit(kind,t,b,intensity=1){if(record)events.push({kind,i:1+Math.floor(t/6),x:b.x,y:b.y,c:b.c,intensity})}
- if(g.turn>=20||!Array.isArray(shot)||shot.length!==4||!shot.every(Number.isFinite))throw Error('invalid')
+ if(g.turn>=TURNS||!Array.isArray(shot)||shot.length!==4||!shot.every(Number.isFinite))throw Error('invalid')
  const [x,y,u,v]=shot,speed=Math.hypot(u,v)
- if(x<15||x>625||y!==launchY||speed<90-1e-6||speed>1101-1+1e-6||Math.abs(Math.atan2(u,-v))>1.200001)throw Error('invalid release')
+ if(!validShot(shot))throw Error('invalid release')
  for(const b of B){b.z=0;b.w=0}
  B.push({x,y,u,v,c:p,z:releaseHeight,w:flight(speed).w})
  function frame(){if(record)frames.push(B.map(b=>[b.x,b.y,b.c,b.z]))}
@@ -100,14 +115,15 @@ export function cpu(g){
  let best=-Infinity,choice
  for(let i=0;i<14;i++){
   const b=others[Math.floor(r()*others.length)]
-  const x=30+r()*580
-  let angle=(r()-.5)*1.7,speed=90+r()*1010
+  let x=30+r()*580,y=30+r()*380,angle=r()*2*Math.PI,speed=90+r()*1010
   if(b&&i<10){
-   angle=Math.atan2(b.x-x,launchY-b.y)+(r()-.5)*.11
-   angle=Math.max(-1.2,Math.min(1.2,angle))
-   speed=Math.min(1101-1,Math.max(90,Math.hypot(b.x-x,launchY-b.y)*1.65+80+r()*160))
+   angle=Math.atan2(220-b.y,320-b.x)+(r()-.5)*.34
+   const d=60+r()*100
+   x=b.x-d*Math.cos(angle);y=b.y-d*Math.sin(angle)
+   if(x<15||x>625||y<15||y>425)continue
+   speed=Math.max(90,d*2.45+40+r()*55)
   }
-  const shot=[x,launchY,speed*Math.sin(angle),-speed*Math.cos(angle)]
+  const shot=[x,y,speed*Math.cos(angle),speed*Math.sin(angle)]
   const res=simulate(g,shot,false),score=res.g.score[p]+r()*.6
   if(score>best){best=score;choice=shot}
  }

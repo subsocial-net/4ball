@@ -1,14 +1,25 @@
 <!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SINK FOUR</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#091416;color:#eff6ee;font:14px system-ui;text-align:center}main{max-width:740px;margin:auto;padding:12px}header,footer,#line{display:flex;align-items:center;justify-content:space-between;gap:6px}h1{font:italic 950 clamp(21px,5vw,32px) Arial;letter-spacing:-1px;margin:0}em,b{color:#e9c388}small,footer,summary{color:#a5b9b6;font-size:12px}#cards{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:12px 0}section{background:#13282b;border-radius:10px;padding:6px 1px;border:1px solid transparent;font-size:12px}strong{display:block;font:700 24px Arial}i{font:10px Arial;letter-spacing:2px}canvas{display:block;width:100%;touch-action:none;-webkit-touch-callout:none;user-select:none;cursor:crosshair}#line{min-height:38px;font-weight:bold}button{border:1px solid #435953;background:#142b29;color:#fff;padding:6px 10px;border-radius:16px;cursor:pointer}#log{min-height:25px;color:#edcc96;font-size:13px}footer{padding:10px 0;border-top:1px solid #26403c}details{margin:8px 0;line-height:1.7}summary{cursor:pointer}#result{line-height:2;background:#142727;border-radius:12px}#mode{font-size:12px;color:#9de4d3}
+main{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#overlay{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:8}
+#view{display:flex;align-items:center;gap:12px;font-size:12px;color:#a1c8ba;min-height:28px}
+#clock{font:bold 18px monospace;margin-left:auto}
+#meter{height:6px;background:#1d3935;border-radius:5px;margin:6px 0}
+#fill{height:100%;border-radius:5px}
+#clock.urgent{animation:warn .55s infinite alternate}
+@keyframes warn{to{opacity:.5}}
+#board{margin:auto;max-width:calc(120vh - 220px)}
+#log{padding:4px 0}section i{font-size:9px;letter-spacing:1px}
+@media(max-width:400px){main{padding:7px}#line{font-size:12px}section i{font-size:8px}}
 </style>
 <main><header><h1>SINK <em>FOUR</em></h1><span id="mode"></span><button id="audioBtn">音 ON</button></header>
-<div id="cards"></div><div id="line"><span id="msg"></span><b id="round"></b></div>
-<canvas width="1360" height="1140" id="board"></canvas>
-<div id="log"></div><div id="result"></div>
+<div id="cards"></div><div id="view"><span id="eyes"></span><button id="next" hidden>次の卓</button><button id="demo">全員CPUで観戦</button><span id="clock"></span></div><div id="line"><span id="msg"></span><b id="round"></b></div>
+<canvas width="1360" height="960" id="board"></canvas>
+<canvas id="overlay"></canvas><div id="meter"><div id="fill"></div></div><div id="log"></div><div id="result"></div>
 <footer><span>参加無料</span><span>1位 10　2位 5　3位 2　4位 0 SC</span></footer>
 <div id="help"></div>
-<details><summary>遊び方・得点</summary>台に直接または他の球を介して触れている球には、身体のどの部分でも触れられません。手前の帯から台の奥へ引き、離して投げます。長く引くほど強く高く飛びます。帯に戻すと取消。点線は最初の接触までの目安です。壁を越えたり強く当たりすぎたりすると場外になり、穴と同じ失点です。各自5球、持ち点5。相手球を落とすと相手から1点、自分の球なら他の3人に各1点。残球の加点なし。同点は相手を落とした数、自滅の少なさ、事前抽選の順。</details></main>
+<details><summary>遊び方・得点</summary>台に直接または他の球を介して触れている球には、身体のどの部分でも触れられません。台の好きな場所を押し、飛ばしたい方向と反対へ引いて離します。上下の台外も有効。画面端で長押しすると強くなり、元の位置で取消。球は台から浮いた状態で放たれます。点線と円は最初の着地点の目安です。20秒でCPUが代投。場外は穴と同じ扱い。各自8球、持ち点5。相手球を落とすと相手から1点、自分の球なら他の3人に各1点。残球の加点なし。同点は相手を落とした数、自滅の少なさ、事前抽選の順。</details></main>
 <script>
 const fresh=()=>({balls:[],score:[5,5,5,5],hits:[0,0,0,0],fault:[0,0,0,0],turn:0})
 function sink(g,c){
@@ -22,9 +33,9 @@ function ranking(g){
  return [0,1,2,3].sort((a,b)=>g.score[b]-g.score[a]||g.hits[b]-g.hits[a]||g.fault[a]-g.fault[b]||g.lot[a]-g.lot[b])
 }
 // Coordinates are in table units. z is the gap between ball and cloth.
-const launchY=420, releaseHeight=54, gravity=1800
+const ROUNDS=8, TURNS=ROUNDS*4, LIMIT=20000, CPU_MS=2850, releaseHeight=54, gravity=1800
 function power(distance){
- return 90+1010*Math.pow(Math.min(1,Math.max(0,distance-14)/(240-14)),1.25)
+ return 90+1010*Math.pow(Math.min(1,Math.max(0,distance-12)/(262-12)),1.25)
 }
 function flight(speed){
  const fraction=(speed-90)/1010
@@ -33,18 +44,33 @@ function flight(speed){
  const time=(w+Math.sqrt(w*w+2*gravity*releaseHeight))/gravity
  return {w,time,elevation}
 }
-function throwFrom(x,dx,dy){
- if(dy>-14)return null
- const angle=Math.max(-1.2,Math.min(1.2,Math.atan2(dx,-dy)))
- const speed=power(Math.hypot(dx,dy))
- return [x,launchY,speed*Math.sin(angle),-speed*Math.cos(angle)]
+function throwFrom(x,y,dx,dy,bonus=0){
+ const d=Math.hypot(dx,dy)
+ if(d<12)return null
+ const speed=power(d+bonus)
+ return [x,y,-dx*speed/d,-dy*speed/d]
+}
+function validShot(shot,preview=false){
+ if(!Array.isArray(shot)||shot.length!==4||!shot.every(Number.isFinite))return false
+ const [x,y,u,v]=shot,speed=Math.hypot(u,v)
+ return x>=15&&x<=625&&y>=15&&y<=425&&
+ (preview||speed>=90-1e-6)&&speed<=1101-1+1e-6
+}
+function cpuAim(shot,age,turn){
+ if(!shot||age<0||age>=CPU_MS)return null
+ const [x,y,u,v]=shot
+ const q=age/CPU_MS,feint=turn%3===1
+ if(feint&&q>.34&&q<.43)return null
+ const f=feint&&q<.34?Math.sin(q/.34*Math.PI)*.72:Math.min(1,Math.max(0,(q-(feint?.43:.05))/.42))
+ const a=(feint&&q<.34?.6:0)+Math.sin(q*14)*.22*Math.max(0,1-q/.9)
+ return [x,y,f*(u*Math.cos(a)-v*Math.sin(a)),f*(v*Math.cos(a)+u*Math.sin(a))]
 }
 function simulate(old,shot,record=true){
  const g=structuredClone(old),p=g.turn%4,B=g.balls,frames=[],lost=[],events=[]
  function emit(kind,t,b,intensity=1){if(record)events.push({kind,i:1+Math.floor(t/6),x:b.x,y:b.y,c:b.c,intensity})}
- if(g.turn>=20||!Array.isArray(shot)||shot.length!==4||!shot.every(Number.isFinite))throw Error('invalid')
+ if(g.turn>=TURNS||!Array.isArray(shot)||shot.length!==4||!shot.every(Number.isFinite))throw Error('invalid')
  const [x,y,u,v]=shot,speed=Math.hypot(u,v)
- if(x<15||x>625||y!==launchY||speed<90-1e-6||speed>1101-1+1e-6||Math.abs(Math.atan2(u,-v))>1.200001)throw Error('invalid release')
+ if(!validShot(shot))throw Error('invalid release')
  for(const b of B){b.z=0;b.w=0}
  B.push({x,y,u,v,c:p,z:releaseHeight,w:flight(speed).w})
  function frame(){if(record)frames.push(B.map(b=>[b.x,b.y,b.c,b.z]))}
@@ -112,14 +138,15 @@ function cpu(g){
  let best=-Infinity,choice
  for(let i=0;i<14;i++){
   const b=others[Math.floor(r()*others.length)]
-  const x=30+r()*580
-  let angle=(r()-.5)*1.7,speed=90+r()*1010
+  let x=30+r()*580,y=30+r()*380,angle=r()*2*Math.PI,speed=90+r()*1010
   if(b&&i<10){
-   angle=Math.atan2(b.x-x,launchY-b.y)+(r()-.5)*.11
-   angle=Math.max(-1.2,Math.min(1.2,angle))
-   speed=Math.min(1101-1,Math.max(90,Math.hypot(b.x-x,launchY-b.y)*1.65+80+r()*160))
+   angle=Math.atan2(220-b.y,320-b.x)+(r()-.5)*.34
+   const d=60+r()*100
+   x=b.x-d*Math.cos(angle);y=b.y-d*Math.sin(angle)
+   if(x<15||x>625||y<15||y>425)continue
+   speed=Math.max(90,d*2.45+40+r()*55)
   }
-  const shot=[x,launchY,speed*Math.sin(angle),-speed*Math.cos(angle)]
+  const shot=[x,y,speed*Math.cos(angle),speed*Math.sin(angle)]
   const res=simulate(g,shot,false),score=res.g.score[p]+r()*.6
   if(score>best){best=score;choice=shot}
  }
@@ -128,7 +155,16 @@ function cpu(g){
 
 const $=id=>document.getElementById(id),board=$('board'),ctx=board.getContext('2d'),colors=['#ff606b','#5aaaff','#55e7a2','#ffce49'],names=['赤','青','緑','黄']
 ctx.scale(2,2);ctx.translate(20,20)
-let wasReady=false
+let remoteTime=0,remote=null,drag=null,preview=false,localWatch=false,localPlan,revision=0,alarm='',lastSend=0,expiry=0
+const now=()=>Date.now()+offset
+const layer=$('overlay'),pen=layer.getContext('2d')
+function resize(){
+ layer.width=innerWidth;layer.height=innerHeight
+}
+resize();addEventListener('resize',resize)
+function clearAim(){
+ drag=null;aim=null;remote=null;pen.clearRect(0,0,layer.width,layer.height)
+}
 let online=parent!==window,port,state={},aim,anim,shown,local,ac,sound=true,offset=0,waiting=false,seen='',timer
 function unlock(){
  try{ac??=new (window.AudioContext||window.webkitAudioContext)();if(ac.state==='suspended')ac.resume()}catch{}
@@ -157,7 +193,7 @@ function ball(x,y,c,r=15,z=0){
  ctx.save();ctx.globalAlpha=1/(1+z/52)
  circle(x+2,y+4,r,'#00171199')
  ctx.restore()
- y-=z*.78;r*=1+z*.002
+ y-=Math.min(Math.max(0,y-20),32*z/(z+44));r*=1+.18*z/(z+70)
  let grad=ctx.createRadialGradient(x-r*.35,y-r*.5,0,x,y,r)
  ;['white',colors[c],colors[c],'#101821'].forEach((v,i)=>grad.addColorStop([0,.26,.53,1][i],v))
  circle(x,y,r,grad)
@@ -171,56 +207,65 @@ function draw(balls){
  ctx.strokeStyle='#dbfff32e';ctx.lineWidth=1;ctx.beginPath();ctx.arc(320,220,83,0,7);ctx.stroke()
  circle(320,220,45,'#05342e');circle(320,220,43,'#c49f63');circle(320,220,40,'#212423');circle(320,222,37,'#03090b')
  for(const b of balls.slice().sort((a,b)=>(a[3]||0)-(b[3]||0)))ball(...b)
- const turn=state.g&&state.g.turn<20&&state.g.turn%4===state.seat&&!anim&&!waiting
- rect(-20,460,680,90,0,'#091416')
- rect(0,472,640,70,24,turn?'#1b3839':'#112324')
- if(!turn)return
- const color=colors[state.seat]
- ctx.fillStyle=color;ctx.font='bold 22px system-ui';ctx.textAlign='center'
- ctx.fillText(aim?'↑　離して投球　・　戻して取消':'↑　ここから台の奥へドラッグ',320,515)
- for(const x of [44,596])ball(x,506,state.seat,16)
- if(aim){
-  const [x,y,u,v]=aim
-  rect(x-14,473,28,5,2,color)
-  if(v<0){
-   const {w,time}=flight(Math.hypot(u,v))
-   for(let i=1;i<=16;i++){
-    const t=i*time/16,px=x+u*t,py=y+v*t,h=releaseHeight+w*t-gravity*t*t/2
-    if(px<15||px>625||py<15)break
-    if(balls.some(b=>Math.hypot(b[0]-px,b[1]-py,h)<30))break
-    circle(px,py,2,'#09242688');circle(px,py-.78*h,3,'#ffffffc9')
-    if(i===16){
-     ctx.strokeStyle=color;ctx.lineWidth=3;ctx.beginPath();ctx.arc(px,py,17,0,7);ctx.stroke()
-    }
-   }
-  }
-  ball(x,launchY,state.seat,15,releaseHeight)
+ const target=aim||remote
+ if(!target||anim)return
+ const [x,y,u,v]=target,speed=Math.hypot(u,v),color=colors[state.g.turn%4]
+ ctx.save();ctx.beginPath();ctx.rect(0,0,640,440);ctx.clip()
+ function stroke(a,b,d,e,col,width){
+  ctx.beginPath();ctx.moveTo(a,b);ctx.lineTo(d,e);ctx.strokeStyle=col;ctx.lineWidth=width;ctx.stroke()
  }
+ if(speed>1){
+  const nx=u/speed,ny=v/speed,t=flight(speed).time
+  const tx=x+u*t,ty=y+v*t
+  ctx.setLineDash([6,7]);stroke(x,y,tx,ty,'#ffffffdc',2.5);ctx.setLineDash([])
+  const m=Math.min(46,Math.abs(nx)>.001?(nx>0?638-x:x-2)/Math.abs(nx):999,Math.abs(ny)>.001?(ny>0?438-y:y-2)/Math.abs(ny):999)
+  for(const sign of [-1,1])stroke(x+nx*m,y+ny*m,x+nx*(m-13)+sign*ny*7,y+ny*(m-13)-sign*nx*7,'white',3)
+  ctx.strokeStyle=color;ctx.lineWidth=3;ctx.beginPath();ctx.arc(tx,ty,17,0,7);ctx.stroke()
+  if(!drag){
+   const d=12+(262-12)*Math.pow(Math.max(0,(speed-90)/1010),1/1.25)
+   stroke(x,y,x-nx*d,y-ny*d,color,5);circle(x-nx*d,y-ny*d,8,'white')
+  }
+ }
+ ctx.strokeStyle=color;ctx.lineWidth=2;ctx.beginPath();ctx.arc(x,y,23,0,7);ctx.stroke()
+ ball(x,y,state.g.turn%4);ctx.restore()
 }
 function redraw(){draw(shown?.balls.map(b=>[b.x,b.y,b.c])||[[170,95,0],[462,135,1],[204,270,2],[404,336,3]])}
 function display(g){
  shown=g;redraw()
  $('cards').replaceChildren()
  for(let i=0;i<4;i++){
-  let el=document.createElement('section'),n=5-Math.floor((g.turn+3-i)/4)
+  let el=document.createElement('section'),n=ROUNDS-Math.floor((g.turn+3-i)/4)
   el.style.color=colors[i]
-  if(g.turn<20&&i===g.turn%4)el.style.borderColor=colors[i]
-  el.innerHTML=(i+1)+' '+(i===state.seat?'あなた':state.human[i]?names[i]:'CPU')+'<strong>'+g.score[i]+'</strong><i>'+'●'.repeat(n)+'○'.repeat(5-n)+'</i>'
+  if(g.turn<TURNS&&i===g.turn%4)el.style.borderColor=colors[i]
+  el.innerHTML=(i+1)+' '+(i===state.seat?'あなた':state.human[i]?names[i]:'CPU')+'<strong>'+g.score[i]+'</strong><i>'+'●'.repeat(n)+'○'.repeat(ROUNDS-n)+'</i>'
   $('cards').append(el)
  }
- $('round').textContent='ROUND '+Math.min(5,1+Math.floor(g.turn/4))+' / 5'
+ $('round').textContent='ROUND '+Math.min(ROUNDS,1+Math.floor(g.turn/4))+' / '+ROUNDS
 }
 function update(s){
- waiting=false
- if(s.error){$('msg').textContent='通信または投球エラー・再確認中';return}
+ if(s.ack)waiting=false
+ if(s.error){$('log').textContent='通信・手番を再確認中';return}
+ if(s.delta){
+  if(s.key!==state.key||s.turn!==state.g?.turn)return
+  s={...state,...s}
+ }
  offset=s.now-Date.now()
- if(state.key!==s.key){cancelAnimationFrame(anim);anim=null;aim=null;seen='';$('log').textContent='';$('result').replaceChildren()}
+ if(state.key!==s.key){
+  clearTimeout(timer);cancelAnimationFrame(anim);anim=null;clearAim();seen='';waiting=false
+  $('log').textContent='';$('result').replaceChildren()
+ }
+ const changed=state.key!==s.key||state.g?.turn!==s.g?.turn
  state=s
- $('mode').textContent=!online?'練習・SCなし':s.wait?'待機 '+s.count+'/4':!s.g?'待機中':s.seat<0?'● 観戦中':'● 対戦中'
- if(!s.g){shown=null;redraw();$('msg').textContent='トピックのコメントから参加';$('cards').replaceChildren();$('round').textContent='';return}
+ $('mode').textContent=preview?'CPUデモ':!online?(localWatch?'CPU観戦':'練習・SCなし'):s.seat<0?'● 観戦中':'● 対戦中'
+ $('eyes').textContent='観戦 '+(s.viewers||0)+'人'+(s.wait?'　待機 '+s.count+'/4':'')
+ $('next').hidden=!(online&&s.seat<0&&s.tables>1)
+ $('demo').hidden=online
+ if(!s.g)return
+ if(changed){clearAim();waiting=false}
+ if(!drag){remote=s.seat===s.g.turn%4?null:s.aim||null;remoteTime=Date.now()}
  const l=s.last
  if(l&&seen!==s.key+s.g.turn){
-  seen=s.key+s.g.turn;aim=null;cancelAnimationFrame(anim)
+  seen=s.key+s.g.turn;clearAim();cancelAnimationFrame(anim);anim=null
   const {frames,events}=simulate(l.before,l.shot)
   const exits=events.filter(e=>['out','hole'].includes(e.kind))
   let eventIndex=0
@@ -249,87 +294,160 @@ function update(s){
    $('log').textContent=names[p]+(l.auto?' 自動':'')+'投球　'+(l.lost.length?l.lost.map((c,j)=>(exits[j]?.kind==='out'?'場外 ':'穴 ')+(c===p?'自滅 −3':names[c]+'から +1')).join(' / '):'落下なし')
    
   };play()
- }else if(!anim)display(s.g)
- if(s.order){
+ }else if(!anim){if(changed)display(s.g);else redraw()}
+ if(s.order&&!$('result').childElementCount){
   $('result').innerHTML=s.order.map((p,i)=>(i+1)+'位　'+names[p]+(p===s.seat?'（あなた）':s.human[p]?'':' CPU')+'　'+s.g.score[p]+'点'+(online&&s.human[p]?'　報酬枠 '+[10,5,2,0][i]+' SC':'')).join('<br>')
-  if(!online){let btn=document.createElement('button');btn.textContent='もう一度';btn.onclick=practice;$('result').append(document.createElement('br'),btn)}
+  if(!online&&!localWatch){let btn=document.createElement('button');btn.textContent='もう一度';btn.onclick=()=>practice(localWatch);$('result').append(document.createElement('br'),btn)}
  }
 }
-function can(){return state.g&&state.g.turn<20&&state.g.turn%4===state.seat&&!anim&&!waiting&&Date.now()+offset>=state.ready}
+function can(){
+ return state.g&&state.g.turn<TURNS&&state.g.turn%4===state.seat&&!anim&&!waiting&&now()>=state.ready&&now()<state.ready+LIMIT
+}
+function send(fields={}){
+ if(!online||!port)return
+ port.postMessage({key:preview?undefined:state.key,known:preview?-1:state.g?.turn,turn:state.g?.turn,...fields})
+ lastSend=Date.now()
+}
+function meter(target){
+ const v=target?Math.min(100,Math.round(Math.hypot(target[2],target[3])/11)):0
+ $('fill').style.width=v+'%'
+ $('fill').style.background=v>=99?'#ff5366':colors[state.g.turn%4]
+ $('fill').style.boxShadow=v>=99?'0 0 12px #ff5252':'none'
+ return v
+}
+function frameLoop(sync){
+ if(sync!==true)requestAnimationFrame(frameLoop)
+ if(!drag)return
+ if(!can()){cancel();return}
+ const d=drag,r=board.getBoundingClientRect(),t=performance.now()
+ const a=(d.px-r.left)*680/r.width-20,b=(d.py-r.top)*480/r.height-20
+ const dx=a-d.sx,dy=b-d.sy,n=Math.hypot(dx,dy)
+ const margin=Math.min(34,innerWidth*.075)
+ const edge=n>=12&&((dx<0&&d.px<=Math.max(0,r.left-20)+margin)||(dx>0&&d.px>=Math.min(innerWidth,r.right+20)-margin)||(dy<0&&d.py<=Math.max(0,r.top-115)+margin)||(dy>0&&d.py>=Math.min(innerHeight,r.bottom+115)-margin))
+ if(n<12)d.extra=0
+ else if(n<d.prev)d.extra=Math.max(0,d.extra-(d.prev-n)*1.8)
+ d.prev=n
+ if(!edge)d.since=0
+ else if(!d.since)d.since=t
+ const charging=edge&&t-d.since>180
+ if(charging)d.extra=Math.min(Math.max(0,262-n),d.extra+.185*Math.min(80,t-d.time))
+ d.time=t
+ aim=throwFrom(d.x,d.y,dx,dy,d.extra)||[d.x,d.y,0,0]
+ const pct=meter(aim)
+ $('log').textContent=pct===100?'MAX POWER　場外注意':(charging?'自動チャージ中　':'')+'強さ '+pct+'%　'+(pct?'離して投球':'引いて狙う')
+ pen.clearRect(0,0,innerWidth,innerHeight)
+ pen.strokeStyle=charging?'#ffb74a':colors[state.seat];pen.lineWidth=3
+ pen.beginPath();pen.moveTo(r.left+(d.x+20)*r.width/680,r.top+(d.y+20)*r.height/480);pen.lineTo(d.px,d.py);pen.stroke()
+ pen.beginPath();pen.arc(d.px,d.py,13,0,7);pen.stroke()
+ redraw()
+ if(Date.now()-lastSend>=110)send({aim})
+}
+requestAnimationFrame(frameLoop)
+board.oncontextmenu=e=>e.preventDefault()
+board.onpointerdown=e=>{
+ e.preventDefault()
+ if(!can()||drag||!e.isPrimary||e.button!==0)return
+ const r=board.getBoundingClientRect(),sx=(e.clientX-r.left)*680/r.width-20,sy=(e.clientY-r.top)*480/r.height-20
+ if(sx<0||sx>640||sy<0||sy>440)return
+ unlock();board.setPointerCapture(e.pointerId)
+ drag={id:e.pointerId,x:Math.max(15,Math.min(625,sx)),y:Math.max(15,Math.min(425,sy)),sx,sy,px:e.clientX,py:e.clientY,time:performance.now(),prev:0,extra:0,since:0}
+ aim=[drag.x,drag.y,0,0];send({aim})
+}
+board.onpointermove=e=>{
+ if(drag?.id!==e.pointerId)return
+ e.preventDefault();drag.px=e.clientX;drag.py=e.clientY
+}
+function cancel(){
+ if(!drag)return
+ if(can())send({aim:null})
+ clearAim();meter(null);redraw();$('log').textContent='投球取消'
+}
+board.onpointercancel=board.onlostpointercapture=e=>{if(drag?.id===e.pointerId)cancel()}
+addEventListener('blur',cancel)
+document.addEventListener('visibilitychange',()=>{if(document.hidden)cancel();else send()})
+board.onpointerup=e=>{
+ if(drag?.id!==e.pointerId)return
+ e.preventDefault();drag.px=e.clientX;drag.py=e.clientY;frameLoop(true)
+ if(!drag||!can()||!Math.hypot(aim[2],aim[3])){cancel();return}
+ const shot=aim;clearAim();$('log').textContent=''
+ if(online){waiting=true;expiry=Date.now()+3000;send({shot})}
+ else move(shot,false)
+}
+function schedule(){
+ clearTimeout(timer)
+ const g=local.g,bot=localWatch||g.turn%4!==0
+ localPlan=bot&&g.turn<TURNS?cpu(g):null
+ timer=setTimeout(()=>{
+  if(!local||g!==local.g)return
+  if(g.turn===TURNS){
+   update({...local,now:Date.now(),order:ranking(g)})
+   if(localWatch)timer=setTimeout(()=>practice(true),4500)
+  }else move(localPlan||cpu(g),true)
+ },Math.max(0,local.ready-Date.now()+(g.turn===TURNS?0:bot?CPU_MS:LIMIT)))
+}
+function move(shot,auto){
+ const before=local.g,t=Date.now(),{g,lost,frames}=simulate(before,shot)
+ local={...local,g,last:{before,shot,t,lost,auto},now:t,ready:t+Math.ceil(frames.length*1000/30)+560}
+ update(local);schedule()
+}
+function practice(watch=false){
+ clearTimeout(timer);localWatch=watch
+ $('demo').textContent=watch?'自分も参加':'全員CPUで観戦'
+ const t=Date.now()
+ local={g:{...fresh(),lot:[0,1,2,3].map(()=>Math.random())},human:[!watch,false,false,false],key:'local'+(++revision),seat:watch?-1:0,ready:t,now:t}
+ update(local);schedule()
+}
+$('demo').onclick=()=>{unlock();practice(!localWatch)}
+$('next').onclick=()=>send({next:true})
 setInterval(()=>{
  if(!state.g)return
- if(wasReady!==!!can()){wasReady=!!can();if(!anim)redraw()}
- const p=state.g.turn%4
- $('msg').textContent=state.order?'最終順位':anim||state.g.turn===20?'投球中…':can()?'あなたの番　下の帯から投球'+(online?' '+Math.max(0,Math.ceil((state.ready+25000-Date.now()-offset)/1000))+'秒':''):names[p]+' の番'
-},120)
-function pos(e){const b=board.getBoundingClientRect();return [(e.clientX-b.left)*680/b.width-20,(e.clientY-b.top)*570/b.height-20]}
-let origin,owner
-board.oncontextmenu=e=>e.preventDefault()
-function steer(e){
- const [x,y]=pos(e),[sx,sy]=origin
- const shot=y<460?throwFrom(sx,x-sx,y-sy):null
- aim=shot||[sx,launchY,0,0]
- const speed=Math.hypot(aim[2],aim[3])
- $('log').textContent=shot?'強さ '+Math.round(speed/11)+'%　仰角 '+flight(speed).elevation.toFixed(1)+'°'+(speed>900?'　場外注意':''):'台の奥へ引いてください'
- redraw()
-}
-board.onpointerdown=e=>{
- if(!can()||aim||!e.isPrimary||e.button!==0)return
- unlock()
- const [x,y]=pos(e)
- if(y<460){$('log').textContent='台上の球には触れません。下の帯から投げてください';return}
- origin=[Math.max(15,Math.min(625,x)),y]
- owner=e.pointerId;board.setPointerCapture(owner);steer(e)
-}
-board.onpointermove=e=>{if(aim&&owner===e.pointerId)steer(e)}
-board.onlostpointercapture=board.onpointercancel=e=>{
- if(aim&&owner===e.pointerId){aim=null;redraw();$('log').textContent='投球キャンセル'}
-}
-board.onpointerup=e=>{
- if(!aim||owner!==e.pointerId)return
- unlock();steer(e)
- if(!can()||!aim[3]){board.onpointercancel(e);return}
- const shot=aim;aim=null;$('log').textContent=''
- if(online){waiting=true;setTimeout(()=>{waiting=false},3000);port.postMessage({key:state.key,turn:state.g.turn,shot})}
- else move(shot)
-}
-function move(shot){
- let before=local.g,t=Date.now(),{g,lost,frames}=simulate(before,shot)
- local={...local,g,last:{before,shot,t,lost},now:t,ready:t+frames.length*1000/30+300}
- update(local)
- timer=setTimeout(()=>{
-  if(g.turn===20)update({...local,now:Date.now(),order:ranking(g)})
-  else if(g.turn%4)move(cpu(g))
- },local.ready-t+350)
-}
-function practice(){
- clearTimeout(timer);local={g:{...fresh(),lot:[0,1,2,3].map(()=>Math.random())},human:[true,false,false,false],key:Math.random(),seat:0,ready:0,now:Date.now()};update(local)
-}
-const embedded=online
-online=false
-$('help').textContent='長く引くほど強く高く飛びます。帯に戻すと取消。'
-practice()
+ if(online&&!preview&&remote&&Date.now()-remoteTime>1000){remote=null;redraw()}
+ if(waiting&&Date.now()>expiry)waiting=false
+ const p=state.g.turn%4,age=now()-state.ready,seconds=Math.max(0,Math.ceil((LIMIT-age)/1000))
+ const live=!anim&&!state.order&&state.g.turn<TURNS&&age>=0
+ if(localPlan&&live&&local===state){
+  remote=cpuAim(localPlan,age,state.g.turn);redraw()
+ }
+ if(!drag){const v=meter(live?remote:null);$('clock').title='強さ '+v+'%'}
+ const clock=$('clock')
+ clock.textContent=live?seconds+'秒':'—'
+ clock.style.color=seconds<=5?'#ff606b':seconds<=10?'#ffce49':'#d5efe6'
+ clock.className=live&&seconds<=5?'urgent':''
+ if(live&&seconds<=5&&seconds>0&&alarm!==state.key+'-'+state.g.turn+'-'+seconds){
+  alarm=state.key+'-'+state.g.turn+'-'+seconds;tone(760,570,.085,.05)
+ }
+ $('msg').textContent=state.order?'最終順位':!live?'投球中…':waiting?'投球確認中':can()?'あなたの番　反対に引いて離す':names[p]+(remote?'　照準 '+Math.round(Math.hypot(remote[2],remote[3])/11)+'%':' の番')
+ if(online&&!document.hidden&&!waiting&&Date.now()-lastSend>=(preview?900:live&&state.seat!==p?140:380))send()
+},50)
+$('help').textContent='台の外まで引けます。画面端で自動チャージ・元の位置で取消。'
+const embedded=online;online=false;practice()
 if(embedded){
  function connect(channel){
   port?.close();port=channel
   port.onmessage=ev=>{
-   if(!online){
-    if(!ev.data||ev.data.error||!Number.isFinite(ev.data.now))return
-    clearTimeout(timer);cancelAnimationFrame(anim);anim=null;aim=null;online=true
-    $('help').textContent='コメントで s CPU入り即戦 ・ sh 人間4人待ち ・ c 待機取消'
+   const data=ev.data
+   if(data?.error){update(data);return}
+   if(!Number.isFinite(data?.now))return
+   online=true
+   $('demo').hidden=true
+   $('help').textContent='コメントで s 即戦 ・ sh 人間4人待ち ・ c 待機取消'
+   if(!data.g&&!data.delta){
+    if(!preview){preview=true;practice(true)}
+    local.wait=data.wait;local.count=data.count
+    $('eyes').textContent='観戦 0人'+(data.wait?'　待機 '+data.count+'/4':'')
+    return
    }
-   update(ev.data)
+   if(preview||local){clearTimeout(timer);local=null;localPlan=null;preview=false}
+   update(data)
   }
   port.postMessage({})
  }
  if(location.href==='about:srcdoc'){
-  // Send an empty invitation only. The host binds the port to this exact frame.
   const pair=new MessageChannel()
   pair.port1.onmessage=e=>{if(e.data?.linked===true)connect(pair.port1)}
   parent.postMessage('4ball:ready','*',[pair.port2])
  }else addEventListener('message',e=>{
   if(e.source===parent&&e.data==='sinkfour:link'&&e.ports[0])connect(e.ports[0])
  })
- setInterval(()=>{if(port&&!document.hidden&&!waiting)port.postMessage({key:state.key})},400)
 }
 </script></html>

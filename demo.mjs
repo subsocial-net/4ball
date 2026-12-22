@@ -6,7 +6,7 @@ const game=service(':memory:')
 createServer(async(req,res)=>{
  try{
   if(req.headers.host!=='127.0.0.1:8793')throw Error()
-  if(req.url==='/subsocial.mjs'||req.url==='/4ball.json'){
+  if(req.url==='/host.mjs'||req.url==='/subsocial.mjs'||req.url==='/4ball.json'){
    res.setHeader('content-type',req.url.endsWith('mjs')?'text/javascript':'application/json;charset=utf-8')
    return res.end(readFileSync('.'+req.url))
   }
@@ -15,7 +15,7 @@ createServer(async(req,res)=>{
    let raw=''
    for await(const part of req){raw+=part;if(raw.length>1024)throw Error()}
    const {id,cmd,data}=JSON.parse(raw)
-   if(!['A','B','C','D','E'].includes(id))throw Error()
+   if(!['A','B','C','D','E','F','G'].includes(id))throw Error()
    if(cmd)game.comment(id,crypto.randomUUID(),cmd)
    return res.end(JSON.stringify(game.request(id,data)))
   }
