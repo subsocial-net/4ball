@@ -9,7 +9,7 @@ main{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 #fill{height:100%;border-radius:5px}
 #clock.urgent{animation:warn .55s infinite alternate}
 @keyframes warn{to{opacity:.5}}
-#board{margin:auto;max-width:calc(120vh - 220px)}
+#board{margin:auto;max-width:clamp(min(100%,320px),120vh - 220px,100%)}
 #log{padding:4px 0}section i{font-size:9px;letter-spacing:1px}
 @media(max-width:400px){main{padding:7px}#line{font-size:12px}section i{font-size:8px}}
 </style>
@@ -206,7 +206,7 @@ function draw(balls){
  for(let i=1;i<6;i++)for(const x of [-14,654])circle(x,i*440/6,2,'#ffdfa6')
  ctx.strokeStyle='#dbfff32e';ctx.lineWidth=1;ctx.beginPath();ctx.arc(320,220,83,0,7);ctx.stroke()
  circle(320,220,45,'#05342e');circle(320,220,43,'#c49f63');circle(320,220,40,'#212423');circle(320,222,37,'#03090b')
- for(const b of balls.slice().sort((a,b)=>(a[3]||0)-(b[3]||0)))ball(...b)
+ for(const [x,y,color,height=0] of balls.slice().sort((a,b)=>(a[3]??0)-(b[3]??0)))ball(x,y,color,15,height)
  const target=aim||remote
  if(!target||anim)return
  const [x,y,u,v]=target,speed=Math.hypot(u,v),color=colors[state.g.turn%4]
@@ -244,7 +244,7 @@ function display(g){
 }
 function update(s){
  if(s.ack)waiting=false
- if(s.error){$('log').textContent='通信・手番を再確認中';return}
+ if(s.error){clearAim();if(state.g){meter(null);redraw()}$('log').textContent='通信・手番を再確認中';return}
  if(s.delta){
   if(s.key!==state.key||s.turn!==state.g?.turn)return
   s={...state,...s}
@@ -320,25 +320,27 @@ function frameLoop(sync){
  if(!drag)return
  if(!can()){cancel();return}
  const d=drag,r=board.getBoundingClientRect(),t=performance.now()
- const a=(d.px-r.left)*680/r.width-20,b=(d.py-r.top)*480/r.height-20
- const dx=a-d.sx,dy=b-d.sy,n=Math.hypot(dx,dy)
- const margin=Math.min(34,innerWidth*.075)
- const edge=n>=12&&((dx<0&&d.px<=Math.max(0,r.left-20)+margin)||(dx>0&&d.px>=Math.min(innerWidth,r.right+20)-margin)||(dy<0&&d.py<=Math.max(0,r.top-115)+margin)||(dy>0&&d.py>=Math.min(innerHeight,r.bottom+115)-margin))
+ if(!r.width||!r.height||Math.abs(r.width/d.w-1)>.3||Math.abs(r.height/d.h-1)>.3||
+    d.turn!==state.g.turn||d.key!==state.key){cancel();return}
+ const dx=(d.px-d.startX)*d.scale,dy=(d.py-d.startY)*d.scale,n=Math.hypot(dx,dy)
+ const edge=n>=12&&((dx/n<-.65&&d.cx<=6)||(dx/n>.65&&d.cx>=innerWidth-6)||
+                     (dy/n<-.65&&d.cy<=6)||(dy/n>.65&&d.cy>=innerHeight-6))
+ const retreat=n<d.prev-1
  if(n<12)d.extra=0
- else if(n<d.prev)d.extra=Math.max(0,d.extra-(d.prev-n)*1.8)
+ else if(retreat)d.extra=Math.max(0,d.extra-(d.prev-n)*1.8)
  d.prev=n
- if(!edge)d.since=0
- else if(!d.since)d.since=t
- const charging=edge&&t-d.since>180
- if(charging)d.extra=Math.min(Math.max(0,262-n),d.extra+.185*Math.min(80,t-d.time))
+ if(!edge||retreat)d.since=null
+ else if(d.since===null)d.since=t
+ const charging=d.since!==null&&t>d.since+180
+ if(charging)d.extra=Math.min(Math.max(0,262-n),d.extra+.185*Math.min(50,t-Math.max(d.time,d.since+180)))
  d.time=t
  aim=throwFrom(d.x,d.y,dx,dy,d.extra)||[d.x,d.y,0,0]
  const pct=meter(aim)
  $('log').textContent=pct===100?'MAX POWER　場外注意':(charging?'自動チャージ中　':'')+'強さ '+pct+'%　'+(pct?'離して投球':'引いて狙う')
  pen.clearRect(0,0,innerWidth,innerHeight)
  pen.strokeStyle=charging?'#ffb74a':colors[state.seat];pen.lineWidth=3
- pen.beginPath();pen.moveTo(r.left+(d.x+20)*r.width/680,r.top+(d.y+20)*r.height/480);pen.lineTo(d.px,d.py);pen.stroke()
- pen.beginPath();pen.arc(d.px,d.py,13,0,7);pen.stroke()
+ pen.beginPath();pen.moveTo(r.left+(d.x+20)*r.width/680,r.top+(d.y+20)*r.height/480);pen.lineTo(d.cx,d.cy);pen.stroke()
+ pen.beginPath();pen.arc(d.cx,d.cy,13,0,7);pen.stroke()
  redraw()
  if(Date.now()-lastSend>=110)send({aim})
 }
@@ -346,16 +348,28 @@ requestAnimationFrame(frameLoop)
 board.oncontextmenu=e=>e.preventDefault()
 board.onpointerdown=e=>{
  e.preventDefault()
+ if(drag&&e.pointerId!==drag.id){cancel();return}
  if(!can()||drag||!e.isPrimary||e.button!==0)return
  const r=board.getBoundingClientRect(),sx=(e.clientX-r.left)*680/r.width-20,sy=(e.clientY-r.top)*480/r.height-20
- if(sx<0||sx>640||sy<0||sy>440)return
+ if(!r.width||!r.height||sx<0||sx>640||sy<0||sy>440)return
  unlock();board.setPointerCapture(e.pointerId)
- drag={id:e.pointerId,x:Math.max(15,Math.min(625,sx)),y:Math.max(15,Math.min(425,sy)),sx,sy,px:e.clientX,py:e.clientY,time:performance.now(),prev:0,extra:0,since:0}
+ drag={id:e.pointerId,x:Math.max(15,Math.min(625,sx)),y:Math.max(15,Math.min(425,sy)),turn:state.g.turn,key:state.key,w:r.width,h:r.height,scale:Math.min(680/r.width,262/120),
+  startX:e.clientX,startY:e.clientY,screenX:e.screenX,screenY:e.screenY,cx:e.clientX,cy:e.clientY,
+  px:e.clientX,py:e.clientY,time:performance.now(),prev:0,extra:0,since:null}
  aim=[drag.x,drag.y,0,0];send({aim})
+}
+function track(e){
+ const d=drag
+ d.cx=e.clientX;d.cy=e.clientY
+ // Screen CSS pixels stay fixed if the parent moves the iframe.
+ const screen=Number.isFinite(e.screenX)&&Number.isFinite(e.screenY)&&Number.isFinite(d.screenX)&&Number.isFinite(d.screenY)&&
+   (e.screenX||e.screenY||d.screenX||d.screenY)
+ d.px=screen?d.startX+(e.screenX-d.screenX):e.clientX
+ d.py=screen?d.startY+(e.screenY-d.screenY):e.clientY
 }
 board.onpointermove=e=>{
  if(drag?.id!==e.pointerId)return
- e.preventDefault();drag.px=e.clientX;drag.py=e.clientY
+ e.preventDefault();track(e)
 }
 function cancel(){
  if(!drag)return
@@ -364,10 +378,13 @@ function cancel(){
 }
 board.onpointercancel=board.onlostpointercapture=e=>{if(drag?.id===e.pointerId)cancel()}
 addEventListener('blur',cancel)
+addEventListener('pagehide',cancel)
+addEventListener('orientationchange',cancel)
+addEventListener('offline',cancel)
 document.addEventListener('visibilitychange',()=>{if(document.hidden)cancel();else send()})
 board.onpointerup=e=>{
  if(drag?.id!==e.pointerId)return
- e.preventDefault();drag.px=e.clientX;drag.py=e.clientY;frameLoop(true)
+ e.preventDefault();track(e);frameLoop(true)
  if(!drag||!can()||!Math.hypot(aim[2],aim[3])){cancel();return}
  const shot=aim;clearAim();$('log').textContent=''
  if(online){waiting=true;expiry=Date.now()+3000;send({shot})}
@@ -408,7 +425,7 @@ setInterval(()=>{
  if(localPlan&&live&&local===state){
   remote=cpuAim(localPlan,age,state.g.turn);redraw()
  }
- if(!drag){const v=meter(live?remote:null);$('clock').title='強さ '+v+'%'}
+ if(!drag){const v=meter(null);$('clock').title='強さ '+v+'%'}
  const clock=$('clock')
  clock.textContent=live?seconds+'秒':'—'
  clock.style.color=seconds<=5?'#ff606b':seconds<=10?'#ffce49':'#d5efe6'
@@ -420,7 +437,9 @@ setInterval(()=>{
  if(online&&!document.hidden&&!waiting&&Date.now()-lastSend>=(preview?900:live&&state.seat!==p?140:380))send()
 },50)
 $('help').textContent='台の外まで引けます。画面端で自動チャージ・元の位置で取消。'
-const embedded=online;online=false;practice()
+const embedded=online
+if(!embedded)practice()
+else {$('demo').hidden=true;draw([]);$('msg').textContent='接続中…'}
 if(embedded){
  function connect(channel){
   port?.close();port=channel
@@ -432,7 +451,7 @@ if(embedded){
    $('demo').hidden=true
    $('help').textContent='コメントで s 即戦 ・ sh 人間4人待ち ・ c 待機取消'
    if(!data.g&&!data.delta){
-    if(!preview){preview=true;practice(true)}
+    if(!preview){preview=true;practice(true)};$('mode').textContent='現在対戦はありません（CPUデモ）'
     local.wait=data.wait;local.count=data.count
     $('eyes').textContent='観戦 0人'+(data.wait?'　待機 '+data.count+'/4':'')
     return
